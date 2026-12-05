@@ -10,6 +10,17 @@
 #
 ##############################################################################
 use strict;
+# forking/manual test, MANIFEST ships it but it must never run from
+# CPAN clients or automated testing, only by hand
+BEGIN
+  {
+  if( grep { $ENV{ $_ } } qw( AUTOMATED_TESTING NONINTERACTIVE_TESTING PERL_MM_USE_DEFAULT
+                              PERL5_CPAN_IS_RUNNING PERL5_CPANPLUS_IS_RUNNING PERL5_CPANM_IS_RUNNING ) )
+    {
+    print "1..0 # SKIP forking/manual test, run by hand only\n";
+    exit 0;
+    }
+  }
 use lib 'lib', '../lib';
 use Test::More;
 
@@ -106,6 +117,9 @@ is( fpool_wait_all( 'NOPE' ),      undef, 'fpool_wait_all() of unknown pool is u
 is( fpool_update_state( 'NOPE' ),  undef, 'fpool_update_state() of unknown pool is undef' );
 is( fpool_send_to( 'NOPE', 1, 'x' ), undef, 'fpool_send_to() of unknown pool is undef' );
 is( fpool_send_super( 'x' ),       undef, 'fpool_send_super() in the supervisor is undef' );
+# fpool_pids() of unknown pool: empty list, undef in scalar context
+is( scalar( my @np = fpool_pids( 'NOPE' ) ), 0, 'fpool_pids() of unknown pool returns empty list' );
+is( scalar( fpool_pids( 'NOPE' ) ),      undef, 'fpool_pids() of unknown pool returns undef in scalar context' );
 
   {
   my $self_term = 0;
@@ -137,6 +151,9 @@ is( fpool_manage( $P, \&worker, 3, 6, 2, 'A' ), 3, 'fpool_manage() starts min pr
 is( fpool_count( 'TEST' ), 3, 'fpool_count() sees min processes, name is case insensitive' );
 my @pids = stats_pids( $P );
 is( scalar @pids, 3, 'fpool_stats() lists all processes' );
+# fpool_pids() lists the same pids as fpool_stats(), count in scalar context
+is_deeply( [ sort { $a <=> $b } fpool_pids( 'TEST' ) ], [ sort { $a <=> $b } @pids ], 'fpool_pids() lists all processes, name is case insensitive' );
+is( scalar( fpool_pids( $P ) ), fpool_count( $P ), 'fpool_pids() in scalar context is the process count' );
 
 ok( wait_until( sub { fpool_update_state( $P ); 1 } ), 'fpool_update_state() reads idle states' );
 is( fpool_busy_count( $P ), 0, 'all processes are idle' );
@@ -223,6 +240,7 @@ ok( fpool_stop_all( $P ) > 0, 'fpool_stop_all() signals the pool' );
 ok( stop_pool( $P ), 'fpool_wait_all() reaps all stopped processes' );
 is( fpool_count( $P ), 0, 'pool is empty' );
 is( alive_count( @ppids ), 0, 'no stopped process is alive' );
+is( scalar( my @ep = fpool_pids( $P ) ), 0, 'fpool_pids() of empty pool returns empty list' ); # fpool_pids() of emptied pool
 
   {
   my $self_term = 0;
@@ -280,6 +298,7 @@ is( fpool_fork_one( $Z, 'worker' ), undef, 'fpool_fork_one() with non-code sub r
 my $fpid = fpool_fork_one( $Z, \&worker, 'F' );
 ok( $fpid > 0, 'fpool_fork_one() starts a process in existing pool' );
 is( fpool_count( $Z ), 3, 'fpool_fork_one() process is counted' );
+ok( ( grep { $_ == $fpid } fpool_pids( $Z ) ), 'fpool_pids() lists the fpool_fork_one() pid' ); # fpool_pids() sees forked pid
 fpool_send_to( $Z, $fpid, 'PING' );
 ok( recv_one( $Z, $fpid, \$msg ), 'fpool_fork_one() process replies' );
 like( $msg, qr/^PONG F $fpid \d+$/, 'fpool_fork_one() passes extra args' );
@@ -332,9 +351,34 @@ $wt = time();
 is( fpool_wait_all( $W, 5 ), 1, 'fpool_wait_all() with timeout reaps process exiting during the wait' );
 ok( time() - $wt < 4, 'fpool_wait_all() returns soon after the last exit' );
 
-fpool_fork_one( $W, sub { 0 } );
+# fpool_pids() keeps an exited process until it is reaped
+my $epid = fpool_fork_one( $W, sub { 0 } );
 sleep( 0.5 );
+is_deeply( [ fpool_pids( $W ) ], [ $epid ], 'fpool_pids() lists exited process until reaped' );
 is( fpool_wait_all( $W, -1 ), 1, 'fpool_wait_all() with negative timeout still reaps exited' );
+is( scalar( my @rp = fpool_pids( $W ) ), 0, 'fpool_pids() drops the reaped process' );
+
+##############################################################################
+# fpool_discard()
+##############################################################################
+
+is( fpool_discard( 'NOPE' ), undef, 'fpool_discard() of unknown pool is undef' );
+
+my $D = 'DISCARD';
+my $dpid = fpool_fork_one( $D, sub { sleep( 1.5 ); 0 } );
+ok( $dpid > 0, 'started process to discard' );
+is( fpool_discard( $D ), 1, 'fpool_discard() waits and reaps, returns 1' );
+is( fpool_count( $D ), undef, 'discarded pool is gone' );
+is( waitpid( $dpid, WNOHANG ), -1, 'fpool_discard() reaped the process' );
+
+my $ipid = fpool_fork_one( $D, sub { sleep( 30 ); 0 } );
+ok( $ipid > 0, 'started process to discard immediately' );
+my $it = time();
+is( fpool_discard( $D, 1 ), 1, 'fpool_discard() immediate returns 1' );
+ok( time() - $it < 1, 'fpool_discard() immediate does not wait' );
+is( fpool_count( $D ), undef, 'immediately discarded pool is gone' );
+kill( 'KILL', $ipid );
+is( waitpid( $ipid, 0 ), $ipid, 'immediately discarded process is left to the caller to reap' );
 
 ##############################################################################
 

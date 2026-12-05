@@ -15,6 +15,17 @@
 #
 ##############################################################################
 use strict;
+# forking/manual test, MANIFEST ships it but it must never run from
+# CPAN clients or automated testing, only by hand
+BEGIN
+  {
+  if( grep { $ENV{ $_ } } qw( AUTOMATED_TESTING NONINTERACTIVE_TESTING PERL_MM_USE_DEFAULT
+                              PERL5_CPAN_IS_RUNNING PERL5_CPANPLUS_IS_RUNNING PERL5_CPANM_IS_RUNNING ) )
+    {
+    print "1..0 # SKIP forking/manual test, run by hand only\n";
+    exit 0;
+    }
+  }
 use lib 'lib', '../lib';
 use Data::Tools::Process::ForkPool;
 
