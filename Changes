@@ -11,10 +11,11 @@ Revision history for Perl extension Data::Tools::Process
      stays an emergency stop (Ctrl-\), while Ctrl-C (INT) is graceful
    - Data::Tools::Process::Forks API changed, not compatible with earlier
      versions:
-     - forks_set_max() and forks_get_max() removed, the maximum is the 2nd
-       argument of forks_start_one( $name, $max, $coderef, @args ): undef
-       is 8, -1 is the machine core count (read once and cached), other
-       values below 1 do not fork and return '0E0'
+     - forks_get_max() removed, the maximum is the 2nd argument of
+       forks_start_one( $name, $max, $coderef, @args ): -1 is the machine
+       core count (read once and cached), other values below 1 do not fork
+       and return '0E0', undef is the default set by forks_set_max( $max )
+       (8 initially, without argument the machine core count)
      - forks_wait_one() removed: every child reaped by the module is
        recorded in a list of exits, returned by the new forks_exits() as an
        array reference of [ $pid, $exit, $signal, $name ], oldest first; the

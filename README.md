@@ -372,7 +372,7 @@ Forks a new child process, optionally to execute the given subroutine.
     or exceeds it, the function waits for a child to exit before forking, up to
     the timeout set by forks\_set\_start\_wait\_to(). Special values:
 
-        undef  -- default, 8
+        undef  -- the default set by forks_set_max(), 8 initially
         -1     -- machine core count
         < 1    -- (any other value below 1) do not fork, return '0E0' at once
 
@@ -568,6 +568,22 @@ when children do not respond to `TERM`.
 
 ## Configuration
 
+### forks\_set\_max( $max )
+
+Sets the default maximum count of running forks, used by forks\_start\_one()
+when its $max is undef. The initial default is 8. Returns the new default.
+
+    forks_set_max( 16 ); # forks_start_one( $name, undef, ... ) runs up to 16
+    forks_set_max();     # machine core count
+
+**Parameters:**
+
+- `$max`
+
+    Same values as $max of forks\_start\_one(): -1 means the machine core count,
+    values below 1 mean forks\_start\_one() does not fork and returns `'0E0'`.
+    No argument or undef is the same as -1 (machine core count).
+
 ### forks\_set\_start\_wait\_to( $timeout )
 
 Sets the timeout (seconds) for waiting for a free slot when starting a new
@@ -607,8 +623,8 @@ older entries are dropped. Returns the new limit.
 ### forks\_reset\_state()
 
 Resets the module state: forgets all tracked forks (does not signal or wait
-for them) and clears the list of exits. The settings (start wait timeout,
-exits limit, signal handler timeout) are kept. forks\_start\_one() calls it
+for them) and clears the list of exits. The settings (default maximum,
+start wait timeout, exits limit, signal handler timeout) are kept. forks\_start\_one() calls it
 in each forked child, so the child starts with no forks of its own and can
 use this module for its own children, with the settings of its parent.
 

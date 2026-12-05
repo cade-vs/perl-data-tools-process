@@ -67,6 +67,12 @@ is( forks_set_exits_max(), undef, 'forks_set_exits_max() is unlimited by default
 is( forks_set_exits_max( 3 ), 3, 'forks_set_exits_max( 3 )' );
 is( forks_set_exits_max( -1 ), undef, 'forks_set_exits_max() negative is unlimited' );
 
+is( forks_set_max( 3 ), 3, 'forks_set_max( 3 ) returns the new default max' ); #cc20261205
+is( forks_set_max(), -1, 'forks_set_max() without argument is -1 (core count)' ); #cc20261205
+forks_set_max( 0 );                                                              #cc20261205
+is( forks_start_one( 'never', undef, sub { 0 } ), '0E0', 'forks_start_one() with undef $max uses forks_set_max() default (0: no fork)' ); #cc20261205
+is( forks_count(), 0, 'forks_set_max( 0 ) default did not fork' ); #cc20261205
+forks_set_max( 8 );                                                              #cc20261205
 forks_set_start_wait_to( 2 );
 forks_reset_state();
 is( forks_count(), 0, 'forks_reset_state() with no forks' );
