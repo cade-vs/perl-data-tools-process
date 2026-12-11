@@ -17,9 +17,10 @@ Revision history for Perl extension Data::Tools::Process
    - Data::Tools::Process::ForkPool new fpool_set_policy( $pool,
      MIN => 4, MAX => 64, STEP => 4, WAIT => 4 ) or ( $pool,
      [ $min, $max, $step, $wait ] ): per pool min, max, step and the
-     seconds fpool_manage() waits for messages (default 1, 0 does not wait);
-     negative MIN is 0, MAX below MIN is MIN, STEP below 1 is
-     int( MAX / 10 ) + 1, negative WAIT is 1
+     seconds fpool_manage() waits for messages, or for exits when no socket
+     is left to poll (default 1, 0 does not wait); negative MIN is 0, MAX
+     below MIN is MIN, STEP below 1 is int( MAX / 10 ) + 1, negative WAIT
+     is 1
    - Data::Tools::Process::ForkPool fpool_manage( $pool, \&sub, @args ) API
      changed, not compatible with earlier versions: $min, $max and $step
      are no longer arguments, they come from the pool policy, which must be
@@ -28,8 +29,9 @@ Revision history for Perl extension Data::Tools::Process
      of changes (received messages + exits + new forks) instead of the new
      forks count only, and waits up to the policy WAIT for messages: any
      message or closed process socket ends the wait at once, so the main
-     loop needs no sleep. It now reads messages before reaping, so an exited process
-     is reaped and replaced in the same call and its last messages are read
+     loop needs no sleep. It now reads messages before reaping, so an
+     exited process is reaped and replaced in the same call and its last
+     messages are read
    - Data::Tools::Process::ForkPool a forked process which closed its socket
      is counted busy until reaped; when no socket is left to poll,
      fpool_manage() waits up to the policy WAIT for the first exit instead
