@@ -1,7 +1,7 @@
 
 Revision history for Perl extension Data::Tools::Process
 
-1.64 2026.12.06
+1.64 2026.12.12
 
    - Data::Tools::Process::ForkPool fpool_recv_from( $pool, $pid ) API
      changed, not compatible with earlier versions: returns the next queued
@@ -48,8 +48,18 @@ Revision history for Perl extension Data::Tools::Process
    - Data::Tools::Process::ForkPool fpool_stats() shows the time of the last
      state message of each forked process
    - Data::Tools::Process::ForkPool no longer needs Exception::Sink
+   - Data::Tools::Process::Forks forks_set_max( $max ) is back (missing in
+     the 1.63 release): sets the default max for forks_start_one() when its
+     $max is undef, 8 initially, without argument the machine core count
    - new tt/t11-data-tools-process-forkpool-perf.pl: ForkPool latency and
-     throughput, run by hand, prints a results table
+     throughput, run by hand, prints a results table; sizes and policy are
+     set with FPOOL_PERF_* environment variables (WORKERS, ROUNDS,
+     MESSAGES, MSG_SIZE, LOOP_SLEEP, WAIT, MIN, MAX, STEP)
+   - new docs/benchmarks.txt: tt/t11 results with policy WAIT 1, 4 and
+     MIN 4, MAX 512, STEP 16, WAIT 8
+   - tests for fpool_set_policy(), fpool_manage() policy wait, closed
+     sockets and fpool_wait_all() negative timeout (t/t2, tt/t10), and for
+     forks_set_max() (t/t2, tt/t6)
 
 1.63 2026.12.05
 

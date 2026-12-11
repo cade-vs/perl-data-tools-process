@@ -3,6 +3,7 @@ COPYING
 Changes
 README
 README.md
+docs/benchmarks.txt
 Makefile.PL
 lib/Data/Tools/Process.pm
 lib/Data/Tools/Process/Forks.pm
