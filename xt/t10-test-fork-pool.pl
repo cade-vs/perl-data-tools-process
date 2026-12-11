@@ -42,12 +42,14 @@ my $break_main_loop;
 $SIG{ 'INT'  } = sub { $break_main_loop++ };
 $SIG{ 'TERM' } = sub { $break_main_loop++ };
 
+fpool_set_policy( $POOL, MIN => $MIN, MAX => $MAX, STEP => $STEP, WAIT => 1 ); #cc20261211 policy, waits up to 1 second
+
 my $stop = time() + $RUN_TIME;
 while( time() < $stop and ! $break_main_loop )
   {
-  fpool_manage( $POOL, \&worker, $MIN, $MAX, $STEP );
+  fpool_manage( $POOL, \&worker ); #cc20261211 min, max, step from the policy
   print fpool_stats( $POOL );
-  sleep( 1 );
+  #cc20261211 sleep( 1 ) removed, fpool_manage() waits by the policy
   }
 
 print "SUPER: stopping all...\n";

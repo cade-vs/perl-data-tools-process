@@ -14,14 +14,30 @@ Revision history for Perl extension Data::Tools::Process
      reference argument
    - Data::Tools::Process::ForkPool new fpool_pid( $pool, $pid ): fork time
      of a pid in the pool or undef; a pid stays in the pool until reaped
-   - Data::Tools::Process::ForkPool fpool_send_super( $data, $urgent ): with
-     true $urgent also sends URG to the supervisor; fpool_iam_busy() and
-     fpool_iam_idle() are urgent. URG is ignored by default, a supervisor
-     with $SIG{ 'URG' } = sub {} is woken from sleep() and poll() at once
+   - Data::Tools::Process::ForkPool new fpool_set_policy( $pool,
+     MIN => 4, MAX => 64, STEP => 4, WAIT => 4 ) or ( $pool,
+     [ $min, $max, $step, $wait ] ): per pool min, max, step and the
+     seconds fpool_manage() waits for messages (default 1, 0 does not wait);
+     negative MIN is 0, MAX below MIN is MIN, STEP below 1 is
+     int( MAX / 10 ) + 1, negative WAIT is 1
+   - Data::Tools::Process::ForkPool fpool_manage( $pool, \&sub, @args ) API
+     changed, not compatible with earlier versions: $min, $max and $step
+     are no longer arguments, they come from the pool policy, which must be
+     set first (undef without one); all args after \&sub are passed to it
    - Data::Tools::Process::ForkPool fpool_manage() returns the total count
-     of changes (exits + received messages + new forks) instead of the new
-     forks count only, and waits up to 1 second for messages, returning as
-     soon as one arrives, so the main loop needs no sleep
+     of changes (received messages + exits + new forks) instead of the new
+     forks count only, and waits up to the policy $wait for messages: any
+     message or process exit ends the wait at once, so the main loop needs
+     no sleep. It now reads messages before reaping, so an exited process
+     is reaped and replaced in the same call and its last messages are read
+   - Data::Tools::Process::ForkPool a forked process which closed its socket
+     is counted busy until reaped; when no socket is left to poll,
+     fpool_manage() waits up to the policy WAIT for the first exit instead
+     of polling; with no processes in the pool it does not wait
+   - Data::Tools::Process::ForkPool fpool_wait_all( $pool, $timeout ) with
+     negative $timeout waits up to abs( $timeout ) for any exit and returns
+     after the first reap (it did not wait before); 0 does not wait,
+     positive waits for all to exit as before
    - Data::Tools::Process::ForkPool fpool_update_state( $pool, $timeout ):
      optional poll timeout (default 0, do not wait), returns the count of
      received messages (state ones included) instead of the busy count

@@ -61,6 +61,8 @@ sub worker
     elsif( $msg eq 'ZERO'  ) { fpool_send_super( '0' ) } #cc20261211 false but defined message
     elsif( $msg eq '0'     ) { fpool_send_super( 'GOT0' ) } #cc20261211 "0" from the supervisor is a message
     elsif( $msg eq 'QUIT'  ) { return 7 }
+    #cc20261211 closes its supervisor socket (and any other socket fd), keeps running
+    elsif( $msg eq 'CLOSE' ) { for my $fd ( map { m{/(\d+)$} ? $1 : () } glob( '/proc/self/fd/*' ) ) { POSIX::close( $fd ) if ( readlink( "/proc/self/fd/$fd" ) // '' ) =~ /^socket:/ } sleep( 1.5 ); return 0 }
     elsif( $msg eq 'DIE'   ) { die "worker died (expected by the test)\n" }
     }
 }
@@ -114,7 +116,16 @@ sub stop_pool
 # arguments and unknown pools
 ##############################################################################
 
-is( fpool_manage( 'T1', 'worker', 1, 1, 1 ), undef, 'fpool_manage() with non-code sub returns undef' );
+is( fpool_manage( 'T1', 'worker' ), undef, 'fpool_manage() with non-code sub returns undef' ); #cc20261211 new args
+#cc20261211 fpool_manage() needs a policy, fpool_set_policy() creates the pool
+is( fpool_manage( 'NOPOLICY', \&worker ), undef, 'fpool_manage() without a policy returns undef' );
+is( fpool_count( 'NOPOLICY' ), undef, 'fpool_manage() without a policy does not create the pool' );
+is( fpool_set_policy( 'NOPOLICY' ), 1, 'fpool_set_policy() with defaults returns 1' );
+is( fpool_count( 'NOPOLICY' ), 0, 'fpool_set_policy() creates the pool' );
+is( fpool_manage( 'NOPOLICY', \&worker ), 0, 'default policy (min 0, max 0) forks nothing, does not wait without processes' );
+is( fpool_count( 'NOPOLICY' ), 0, 'default policy pool stays empty' );
+is( fpool_discard( 'NOPOLICY', 1 ), 1, 'discarded' );
+is( fpool_manage( 'NOPOLICY', \&worker ), undef, 'fpool_discard() removes the policy too' );
 is( fpool_count( 'NOPE' ),         undef, 'fpool_count() of unknown pool is undef' );
 is( fpool_busy_count( 'NOPE' ),    undef, 'fpool_busy_count() of unknown pool is undef' );
 is( fpool_stats( 'NOPE' ),         undef, 'fpool_stats() of unknown pool is undef' );
@@ -152,7 +163,8 @@ is( scalar( fpool_pids( 'NOPE' ) ),      undef, 'fpool_pids() of unknown pool re
 
 my $P = 'test'; # lowercase, pool names are case insensitive
 
-is( fpool_manage( $P, \&worker, 3, 6, 2, 'A' ), 3, 'fpool_manage() starts min processes (min > step)' );
+fpool_set_policy( $P, MIN => 3, MAX => 6, STEP => 2, WAIT => 0 ); #cc20261211 named policy args, no wait, the checks below expect immediate returns
+is( fpool_manage( $P, \&worker, 'A' ), 3, 'fpool_manage() starts min processes (min > step)' ); #cc20261211 min, max, step from the policy
 is( fpool_count( 'TEST' ), 3, 'fpool_count() sees min processes, name is case insensitive' );
 my @pids = stats_pids( $P );
 is( scalar @pids, 3, 'fpool_stats() lists all processes' );
@@ -186,7 +198,7 @@ my ( $pool_pgrp ) = keys %pgrp;
 isnt( $pool_pgrp, $MAIN_PGRP, 'pool process group is not the supervisor one' );
 is( $pool_pgrp, $pids[ 0 ], 'pool process group is the first forked pid' );
 
-is( fpool_manage( $P, \&worker, 3, 6, 2, 'A' ), 0, 'fpool_manage() does not grow when not all are busy, no changes' ); #cc20261211 returns changes count
+is( fpool_manage( $P, \&worker, 'A' ), 0, 'fpool_manage() does not grow when not all are busy, no changes' ); #cc20261211 returns changes count, policy args
 
 ##############################################################################
 # growing when all busy, max + step - 1 overflow
@@ -206,7 +218,7 @@ sub busy_until
 fpool_send_to( $P, $_, 'BUSY' ) for stats_pids( $P );
 ok( busy_until( $P, 3 ), 'all 3 busy' ); #cc20261211
 
-is( fpool_manage( $P, \&worker, 3, 6, 2, 'A' ), 2, 'fpool_manage() grows by step when all are busy, only new forks changed' ); #cc20261211
+is( fpool_manage( $P, \&worker, 'A' ), 2, 'fpool_manage() grows by step when all are busy, only new forks changed' ); #cc20261211 min, max, step from the policy
 is( fpool_count( $P ), 5, 'fpool_count() after growing' );
 
 #cc20261211 stats lines end with the last state time
@@ -220,12 +232,12 @@ is( scalar( () = $stats =~ /^  \d+ => \* \[last state at \S.*\S, \d+ sec ago\]$/
 
 fpool_send_to( $P, $_, 'BUSY' ) for stats_pids( $P );
 ok( busy_until( $P, 5 ), 'all 5 busy' ); #cc20261211
-is( fpool_manage( $P, \&worker, 3, 6, 2, 'A' ), 2, 'fpool_manage() grows by step below max' );
+is( fpool_manage( $P, \&worker, 'A' ), 2, 'fpool_manage() grows by step below max' ); #cc20261211 min, max, step from the policy
 is( fpool_count( $P ), 7, 'pool may overflow up to max + step - 1' );
 
 fpool_send_to( $P, $_, 'BUSY' ) for stats_pids( $P );
 ok( busy_until( $P, 7 ), 'all 7 busy' ); #cc20261211
-is( fpool_manage( $P, \&worker, 3, 6, 2, 'A' ), 0, 'fpool_manage() does not grow at or above max, no changes' ); #cc20261211
+is( fpool_manage( $P, \&worker, 'A' ), 0, 'fpool_manage() does not grow at or above max, no changes' ); #cc20261211 min, max, step from the policy
 
 fpool_send_to( $P, $_, 'IDLE' ) for stats_pids( $P );
 ok( busy_until( $P, 0 ), 'all idle again' ); #cc20261211
@@ -321,7 +333,8 @@ is( scalar( my @ep = fpool_pids( $P ) ), 0, 'fpool_pids() of empty pool returns 
 ##############################################################################
 
 my $X = 'EXITS';
-is( fpool_manage( $X, \&worker, 3, 3, 1, 'X' ), 3, 'started 3 processes' );
+fpool_set_policy( $X, [ 3, 3, 1, 0 ] ); #cc20261211 named/arrayref policy args #cc20261211 policy instead of fpool_manage() args
+is( fpool_manage( $X, \&worker, 'X' ), 3, 'started 3 processes' ); #cc20261211
 my ( $xq, $xd, $xk ) = stats_pids( $X );
 
 fpool_send_to( $X, $xq, 'BUSY' );
@@ -362,7 +375,8 @@ like( fpool_stats( $X ), qr/^POOL \[EXITS\] busy \[0\] forks \[0\]$/m, 'fpool_st
 ##############################################################################
 
 my $Z = 'ZERO';
-is( fpool_manage( $Z, \&worker, 0, 4, 2, 'Z' ), 2, 'min 0: empty pool counts as all busy, step processes started' );
+fpool_set_policy( $Z, MAX => 4, STEP => 2, WAIT => 0 ); #cc20261211 named policy instead of fpool_manage() args, MIN default 0
+is( fpool_manage( $Z, \&worker, 'Z' ), 2, 'min 0: empty pool counts as all busy, step processes started' ); #cc20261211
 is( fpool_fork_one( $Z, 'worker' ), undef, 'fpool_fork_one() with non-code sub returns undef' );
 my $fpid = fpool_fork_one( $Z, \&worker, 'F' );
 ok( $fpid > 0, 'fpool_fork_one() starts a process in existing pool' );
@@ -373,12 +387,102 @@ ok( recv_one( $Z, $fpid, \$msg ), 'fpool_fork_one() process replies' );
 like( $msg, qr/^PONG F $fpid \d+$/, 'fpool_fork_one() passes extra args' );
 ok( stop_pool( $Z ), 'stopped' );
 
+#cc20261211 fpool_manage() waits up to the policy $wait in poll(), a message
+#cc20261211 or an exit (EOF on its socket) ends the wait, the exited process
+#cc20261211 is reaped and replaced in the same call
+##############################################################################
+# fpool_manage() wait from the policy
+##############################################################################
+
+{
+my $W = 'WAIT';
+is( fpool_set_policy( $W, [ 1, 1, 1, 0.5 ] ), 1, 'policy with 0.5 s wait' ); #cc20261211 named/arrayref policy args
+is( fpool_manage( $W, \&worker, 'W' ), 1, 'fpool_manage() forks min, no wait without processes' );
+my ( $wpid ) = fpool_pids( $W );
+1 while fpool_manage( $W, \&worker, 'W' ) > 0; # read the start idle state
+
+my $t0 = time();
+is( fpool_manage( $W, \&worker, 'W' ), 0, 'fpool_manage() without messages, no changes' );
+my $dt = time() - $t0;
+ok( $dt >= 0.45 && $dt < 1, "fpool_manage() waited the policy wait ($dt s)" );
+
+fpool_send_to( $W, $wpid, 'PING' );
+$t0 = time();
+is( fpool_manage( $W, \&worker, 'W' ), 1, 'fpool_manage() reads the reply, one change' );
+$dt = time() - $t0;
+ok( $dt < 0.3, "a message ends the wait at once ($dt s)" );
+like( fpool_recv_from( $W, $wpid ), qr/^PONG W $wpid /, 'reply queued' );
+
+fpool_send_to( $W, $wpid, 'QUIT' );
+$t0 = time();
+my $cc = 0;
+#cc20261211 EOF may come a moment before the process is reapable, allow a second call
+for( 1 .. 2 ) { $cc += fpool_manage( $W, \&worker, 'W' ); last if ! fpool_pid( $W, $wpid ) }
+$dt = time() - $t0;
+is( fpool_pid( $W, $wpid ), undef, 'exited process reaped' );
+is( $cc, 2, 'one exit and one new fork' );
+is( fpool_count( $W ), 1, 'exited process replaced' );
+ok( $dt < 1.5, "an exit ends the wait, reap checked once per second ($dt s)" ); #cc20261211 no socket left: wait_all() first exit, 1 s steps
+
+is( fpool_set_policy( $W, MIN => 2, MAX => 2, STEP => 1, WAIT => -5 ), 1, 'policy changed, negative wait' ); #cc20261211 named/arrayref policy args
+$t0 = time();
+fpool_manage( $W, \&worker, 'W' ) for 1 .. 2;
+is( fpool_count( $W ), 2, 'fpool_manage() follows the changed policy' );
+1 while fpool_manage( $W, \&worker, 'W' ) > 0;
+$t0 = time();
+fpool_manage( $W, \&worker, 'W' );
+$dt = time() - $t0;
+ok( $dt >= 0.9 && $dt < 1.5, "negative wait is 1 second ($dt s)" );
+ok( stop_pool( $W ), 'stopped' );
+}
+
+#cc20261211 a process which closes its socket and keeps running: counted busy,
+#cc20261211 no socket left to poll, so fpool_manage() waits up to WAIT for its exit
+##############################################################################
+# closed socket, empty poll set
+##############################################################################
+
+{
+my $E = 'EOFS';
+fpool_set_policy( $E, [ 1, 1, 1, 5 ] ); # 5 s WAIT
+is( fpool_manage( $E, \&worker, 'E' ), 1, 'eof: one process started' );
+my ( $epid ) = fpool_pids( $E );
+ok( wait_until( sub { fpool_update_state( $E ); fpool_stats( $E ) =~ /^  $epid => - \[last state at (?!never)/m } ), 'eof: idle state read' );
+is( fpool_busy_count( $E ), 0, 'eof: idle' );
+
+fpool_send_to( $E, $epid, 'CLOSE' );
+my $t0 = time();
+fpool_manage( $E, \&worker, 'E' ); # woken by EOF
+my $dt = time() - $t0;
+ok( $dt < 1, "eof: EOF ends the 5 s wait ($dt s)" );
+is( fpool_busy_count( $E ), 1, 'eof: process which closed its socket is counted busy' );
+is( fpool_pid( $E, $epid ) > 0, 1, 'eof: still in the pool, not reaped' );
+
+#cc20261211 no socket left: waits for the exit (1.5 s after CLOSE), not the full 5 s WAIT
+$t0 = time();
+fpool_manage( $E, \&worker, 'E' );
+$dt = time() - $t0;
+ok( $dt < 3.5, "eof: empty poll set waits for the first exit, not the full wait ($dt s)" );
+is( fpool_pid( $E, $epid ), undef, 'eof: reaped in the same call' );
+is( fpool_count( $E ), 1, 'eof: replaced in the same call' );
+ok( stop_pool( $E ), 'stopped' );
+
+#cc20261211 no processes at all (MAX 0): nothing to poll or reap, does not wait
+fpool_set_policy( $E, [ 0, 0, 1, 5 ] );
+$t0 = time();
+fpool_manage( $E, \&worker, 'E' );
+$dt = time() - $t0;
+ok( $dt < 0.1, "empty pool: does not wait ($dt s)" );
+is( fpool_count( $E ), 0, 'empty pool: nothing forked with MAX 0' );
+}
+
 ##############################################################################
 # foreign children are not reaped by the pool
 ##############################################################################
 
 my $R = 'FOREIGN';
-fpool_manage( $R, \&worker, 1, 1, 1, 'R' );
+fpool_set_policy( $R, [ 1, 1, 1, 0 ] ); #cc20261211 named/arrayref policy args #cc20261211 policy instead of fpool_manage() args
+fpool_manage( $R, \&worker, 'R' );          #cc20261211
 
 my $plain = fork();
 die "fork: $!\n" unless defined $plain;
@@ -425,9 +529,28 @@ my $epid = fpool_fork_one( $W, sub { 0 } );
 sleep( 0.5 );
 is_deeply( [ fpool_pids( $W ) ], [ $epid ], 'fpool_pids() lists exited process until reaped' );
 ok( fpool_pid( $W, $epid ), 'fpool_pid() finds exited process until reaped' ); #cc20261211
-is( fpool_wait_all( $W, -1 ), 1, 'fpool_wait_all() with negative timeout still reaps exited' );
+$wt = time(); #cc20261211 negative timeout returns at once when something is already exited
+is( fpool_wait_all( $W, -5 ), 1, 'fpool_wait_all() with negative timeout reaps already exited' );
+ok( time() - $wt < 0.5, 'fpool_wait_all() with negative timeout returns at once after a reap' );
 is( scalar( my @rp = fpool_pids( $W ) ), 0, 'fpool_pids() drops the reaped process' );
 is( fpool_pid( $W, $epid ), undef, 'fpool_pid() drops the reaped process' ); #cc20261211
+
+#cc20261211 negative timeout: waits for the first exit only, the rest keep running
+my $lpid = fpool_fork_one( $W, \&worker, 'W' );
+my $spid = fpool_fork_one( $W, sub { sleep( 1.5 ); 0 } );
+$wt = time();
+is( fpool_wait_all( $W, -5 ), 1, 'fpool_wait_all() with negative timeout waits for the first exit' );
+$wd = time() - $wt;
+ok( $wd >= 1.4 && $wd < 3.5, "fpool_wait_all() with negative timeout returns after the first exit ($wd s)" );
+is( fpool_pid( $W, $spid ), undef, 'fpool_wait_all() with negative timeout reaped the exited process' );
+ok( fpool_pid( $W, $lpid ), 'fpool_wait_all() with negative timeout left the running process' );
+
+#cc20261211 negative timeout without any exit waits about abs( timeout )
+$wt = time();
+is( fpool_wait_all( $W, -1 ), undef, 'fpool_wait_all() with negative timeout and no exit reaps none' );
+$wd = time() - $wt;
+ok( $wd >= 0.9 && $wd < 2.5, "fpool_wait_all() with negative timeout waits about abs( timeout ) ($wd s)" );
+ok( stop_pool( $W ), 'stopped' );
 
 ##############################################################################
 # fpool_discard()

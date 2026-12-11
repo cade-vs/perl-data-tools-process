@@ -90,6 +90,19 @@ is( fpool_discard( 'nopool' ),    undef, 'fpool_discard() of a missing pool is u
 is( fpool_pid( 'nopool', 1 ),    undef, 'fpool_pid() of a missing pool is undef' ); #cc20261211 new fpool_pid()
 is( fpool_recv_from( 'nopool', 1 ), undef, 'fpool_recv_from() of a missing pool is undef' ); #cc20261211
 is( fpool_update_state( 'nopool' ), undef, 'fpool_update_state() of a missing pool is undef' ); #cc20261211
+#cc20261211 fpool_manage() needs a policy, without one it returns undef and does not fork
+is( fpool_manage( 'nopool', sub { 0 } ), undef, 'fpool_manage() without a policy is undef' ); #cc20261211
+is( fpool_count( 'nopool' ), undef, 'fpool_manage() without a policy does not create the pool' ); #cc20261211
+is( fpool_set_policy( 'nofork', MIN => 2, MAX => 4, STEP => 1, WAIT => 0 ), 1, 'fpool_set_policy() named returns 1' ); #cc20261211 WAIT, was MANAGE_WAIT
+is( fpool_set_policy( 'nofork', [ 2, 4, 1, 0 ] ), 1, 'fpool_set_policy() ordered arrayref returns 1' ); #cc20261211
+is( fpool_set_policy( 'nofork', min => 2, Wait => 0 ), 1, 'fpool_set_policy() names are case insensitive' ); #cc20261211
+is( fpool_set_policy( 'nofork', MIN => 2, 'MAX' ), undef, 'fpool_set_policy() odd named list is undef' ); #cc20261211
+is( fpool_set_policy( 'nofork', MIN => 2, MANAGE_WAIT => 1 ), undef, 'fpool_set_policy() unknown name (old MANAGE_WAIT) is undef' ); #cc20261211 MANAGE_WAIT renamed to WAIT
+is( fpool_set_policy( 'nofork', [ 2, 4 ], 1 ), undef, 'fpool_set_policy() args after arrayref is undef' ); #cc20261211
+is( fpool_set_policy( 'nofork', 2, 4, 1, 0 ), undef, 'fpool_set_policy() positional list is undef (not names)' ); #cc20261211
+is( fpool_count( 'nofork' ), 0, 'fpool_set_policy() creates an empty pool' ); #cc20261211
+is( fpool_manage( 'nofork', 'notcode' ), undef, 'fpool_manage() with non-code sub is undef' ); #cc20261211
+is( fpool_discard( 'nofork' ), 1, 'fpool_discard() of an empty policy pool' ); #cc20261211
 #cc20261211 fpool_recv_super() returns message or undef, SOCK_E_INVAL outside a forked process
 is( fpool_recv_super(), undef, 'fpool_recv_super() in the supervisor is undef' ); #cc20261211
 is( $Net::Tools::Socket::Err::SOCK_ERR, Net::Tools::Socket::Err::SOCK_E_INVAL(), 'fpool_recv_super() in the supervisor sets SOCK_E_INVAL' ); #cc20261211
