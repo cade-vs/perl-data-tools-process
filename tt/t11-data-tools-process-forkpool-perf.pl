@@ -10,19 +10,19 @@
 #  GPL
 #
 ##############################################################################
-#cc20261211 new test: measures fork, round trip and wake-up latency, message
-#cc20261211 throughput both ways, fairness under flood ($MSG_SINGLE_LOOP_MAX)
-#cc20261211 and fpool_manage() wait, prints a results table at the end.
-#cc20261211 sizes can be changed with environment variables:
-#cc20261211   FPOOL_PERF_WORKERS  (4)    forked processes
-#cc20261211   FPOOL_PERF_ROUNDS   (200)  round trips per worker
-#cc20261211   FPOOL_PERF_MESSAGES (5000) messages per worker in throughput tests
-#cc20261211   FPOOL_PERF_MSG_SIZE (100)  payload bytes per message
-#cc20261211   FPOOL_PERF_LOOP_SLEEP (0) main loop sleep when fpool_manage() returns 0
-#cc20261211   FPOOL_PERF_WAIT  (1)   fpool_manage() policy WAIT, seconds
-#cc20261211   FPOOL_PERF_MIN   (workers)    grow pool policy MIN, also its idle workers
-#cc20261211   FPOOL_PERF_MAX   (2 * MIN)    grow pool policy MAX
-#cc20261211   FPOOL_PERF_STEP  (MIN)        grow pool policy STEP
+# measures fork, round trip and wake-up latency, message
+# throughput both ways, fairness under flood ($MSG_SINGLE_LOOP_MAX)
+# and fpool_manage() wait, prints a results table at the end.
+# sizes can be changed with environment variables:
+#   FPOOL_PERF_WORKERS  (4)    forked processes
+#   FPOOL_PERF_ROUNDS   (200)  round trips per worker
+#   FPOOL_PERF_MESSAGES (5000) messages per worker in throughput tests
+#   FPOOL_PERF_MSG_SIZE (100)  payload bytes per message
+#   FPOOL_PERF_LOOP_SLEEP (0) main loop sleep when fpool_manage() returns 0
+#   FPOOL_PERF_WAIT  (1)   fpool_manage() policy WAIT, seconds
+#   FPOOL_PERF_MIN   (workers)    grow pool policy MIN, also its idle workers
+#   FPOOL_PERF_MAX   (2 * MIN)    grow pool policy MAX
+#   FPOOL_PERF_STEP  (MIN)        grow pool policy STEP
 use strict;
 # forking/manual test, MANIFEST ships it but it must never run from
 # CPAN clients or automated testing, only by hand
@@ -50,7 +50,7 @@ my $MESSAGES    = $ENV{ 'FPOOL_PERF_MESSAGES' } || 5000;
 my $MSG_SIZE    = $ENV{ 'FPOOL_PERF_MSG_SIZE' } || 100;
 my $WORKER_POLL = 0.0005; # worker sleep between fpool_recv_super() polls, it does not block
 
-$SIG{ 'CHLD' } = 'DEFAULT'; #cc20261211 explicit default CHLD disposition in the supervisor
+$SIG{ 'CHLD' } = 'DEFAULT'; # explicit default CHLD disposition in the supervisor
 
 my $P = 'PERF';
 my @RESULTS; # [ name, text ]
@@ -99,7 +99,7 @@ sub worker
   $SIG{ 'INT'  } = 'DEFAULT';
 
   my $count = 0; # payload messages from the supervisor
-  srand( $$ ^ time() ); # forked processes inherit the parent's rand() state #cc20261211
+  srand( $$ ^ time() ); # forked processes inherit the parent's rand() state
   fpool_iam_idle();
   while( 4 )
     {
@@ -122,7 +122,7 @@ sub worker
       }
     elsif( $msg =~ /^TICKS (\d+) (\S+)$/ )
       {
-      #cc20261211 sporadic traffic: $1 messages with own send time, random pause up to 2 * $2 before each
+      # sporadic traffic: $1 messages with own send time, random pause up to 2 * $2 before each
       for( 1 .. $1 )
         {
         sleep( rand( 2 * $2 ) );
@@ -143,14 +143,14 @@ sub worker
       }
     elsif( $msg =~ /^HOLD (\S+)$/ )
       {
-      #cc20261211 after a delay reports busy, then sends the time it went busy
+      # after a delay reports busy, then sends the time it went busy
       sleep( $1 );
       send_retry( sub { fpool_iam_busy() } );
       send_retry( sub { fpool_send_super( 'B ' . time() ) } );
       }
     elsif( $msg eq 'FREE' )
       {
-      send_retry( sub { fpool_iam_idle() } ); #cc20261211
+      send_retry( sub { fpool_iam_idle() } );
       }
     elsif( $msg eq 'QUIT' )
       {
@@ -358,28 +358,27 @@ SKIP:
 # fpool_manage(): waits up to the policy wait, returns early on a message
 ##############################################################################
 
-#cc20261211 min, max, step and wait are the pool policy, not fpool_manage() args
-my $WAIT = $ENV{ 'FPOOL_PERF_WAIT' } // 1; #cc20261211 policy WAIT, was MANAGE_WAIT
-fpool_set_policy( $P, MIN => $WORKERS, MAX => $WORKERS, STEP => 1, WAIT => $WAIT ); #cc20261211 named
+my $WAIT = $ENV{ 'FPOOL_PERF_WAIT' } // 1;
+fpool_set_policy( $P, MIN => $WORKERS, MAX => $WORKERS, STEP => 1, WAIT => $WAIT );
   {
   my @idle;
   my @early;
   for( 1 .. 3 )
     {
     my $st = time();
-    fpool_manage( $P, \&worker ); #cc20261211 policy args
+    fpool_manage( $P, \&worker );
     push @idle, time() - $st;
 
     fpool_send_to( $P, $pids[ 0 ], 'STAMP 0.05' );
     $st = time();
-    my $cc = fpool_manage( $P, \&worker ); #cc20261211 policy args
+    my $cc = fpool_manage( $P, \&worker );
     push @early, time() - $st;
     fpool_recv_from( $P, $pids[ 0 ] );
     }
-  ok( ( grep { $_ >= $WAIT * 0.9 and $_ < $WAIT + 0.5 } @idle ) == 3, "fpool_manage() without messages waits about $WAIT s" ); #cc20261211 policy wait
-  ok( ( grep { $_ < 0.5 } @early ) == 3, 'fpool_manage() returns soon after a message' ) if $WAIT > 0.5; #cc20261211 meaningless for short waits
+  ok( ( grep { $_ >= $WAIT * 0.9 and $_ < $WAIT + 0.5 } @idle ) == 3, "fpool_manage() without messages waits about $WAIT s" );
+  ok( ( grep { $_ < 0.5 } @early ) == 3, 'fpool_manage() returns soon after a message' ) if $WAIT > 0.5; # meaningless for short waits
   is( fpool_count( $P ), $WORKERS, 'fpool_manage() did not fork, pool is full' );
-  result( "fpool_manage(), no messages, wait $WAIT s", lat_text( @idle ) ); #cc20261211
+  result( "fpool_manage(), no messages, wait $WAIT s", lat_text( @idle ) );
   result( 'fpool_manage(), message after 50 ms',      lat_text( @early ) );
   }
 
@@ -389,9 +388,9 @@ fpool_set_policy( $P, MIN => $WORKERS, MAX => $WORKERS, STEP => 1, WAIT => $WAIT
 # load and message latency (worker send time to supervisor fpool_recv_from())
 ##############################################################################
 
-#cc20261211 main loop as a real supervisor runs it, idle phase then sporadic traffic
+# main loop as a real supervisor runs it, idle phase then sporadic traffic
   {
-  my $LOOP_SLEEP = $ENV{ 'FPOOL_PERF_LOOP_SLEEP' } // 0; # sleep when fpool_manage() returns 0 #cc20261211 default 0, fpool_manage() waits by policy
+  my $LOOP_SLEEP = $ENV{ 'FPOOL_PERF_LOOP_SLEEP' } // 0; # sleep when fpool_manage() returns 0
   my $TICKS      = 20;   # messages per worker
   my $TICK_PAUSE = 0.25; # average pause between them, seconds
 
@@ -406,7 +405,7 @@ fpool_set_policy( $P, MIN => $WORKERS, MAX => $WORKERS, STEP => 1, WAIT => $WAIT
     my $w0 = time();
     while( time() - $w0 < $max and ! $stop->( \%r ) )
       {
-      my $cc = fpool_manage( $P, \&worker ); #cc20261211 policy args
+      my $cc = fpool_manage( $P, \&worker );
       $r{ 'LOOPS' }++;
       for my $pid ( @pids )
         {
@@ -433,21 +432,21 @@ fpool_set_policy( $P, MIN => $WORKERS, MAX => $WORKERS, STEP => 1, WAIT => $WAIT
                     $r->{ 'LOOPS' }, $r->{ 'ZERO' }, $r->{ 'WALL' }, $r->{ 'CPU' }, 100 * $r->{ 'CPU' } / ( $r->{ 'WALL' } || 1 ) );
     };
 
-  #cc20261211 drop messages left by earlier sections (a no-wait fpool_manage() leaves
-  #cc20261211 replies unread), so they are not counted as main loop traffic
-  1 while fpool_update_state( $P, 0.2 ); #cc20261211 until 0.2 s pass with no message
+  # drop messages left by earlier sections (a no-wait fpool_manage() leaves
+  # replies unread), so they are not counted as main loop traffic
+  1 while fpool_update_state( $P, 0.2 ); # until 0.2 s pass with no message
   for my $pid ( @pids ) { 1 while defined fpool_recv_from( $P, $pid ) }
 
   # idle: no messages at all
   my $idle = $main_loop->( 3, sub { 0 } );
-  result( "main loop idle 3 s, wait $WAIT s, sleep $LOOP_SLEEP s on 0", $cpu_text->( $idle ) ); #cc20261211 shows policy wait
+  result( "main loop idle 3 s, wait $WAIT s, sleep $LOOP_SLEEP s on 0", $cpu_text->( $idle ) );
 
   # sporadic traffic from all workers
   fpool_send_to( $P, $_, "TICKS $TICKS $TICK_PAUSE" ) for @pids;
   my $busy = $main_loop->( 60, sub { $_[ 0 ]{ 'DONE' } >= $WORKERS } );
   is( $busy->{ 'MSGS' }, $TICKS * $WORKERS, 'main loop: all sporadic messages received' );
   is( $busy->{ 'DONE' }, $WORKERS,          'main loop: all workers done' );
-  result( "main loop traffic, wait $WAIT s, sleep $LOOP_SLEEP s on 0", $cpu_text->( $busy ) ); #cc20261211 shows policy wait
+  result( "main loop traffic, wait $WAIT s, sleep $LOOP_SLEEP s on 0", $cpu_text->( $busy ) );
   result( "main loop traffic message latency",           lat_text( @{ $busy->{ 'LAT' } } ) );
   }
 
@@ -456,15 +455,15 @@ fpool_set_policy( $P, MIN => $WORKERS, MAX => $WORKERS, STEP => 1, WAIT => $WAIT
 # main loop (sleep $LOOP_SLEEP when fpool_manage() returns 0)
 ##############################################################################
 
-#cc20261211 lag from the last worker going busy to the new forks, separate pool
+# lag from the last worker going busy to the new forks, separate pool
   {
-  my $LOOP_SLEEP = $ENV{ 'FPOOL_PERF_LOOP_SLEEP' } // 0; #cc20261211 default 0, fpool_manage() waits by policy
+  my $LOOP_SLEEP = $ENV{ 'FPOOL_PERF_LOOP_SLEEP' } // 0;
   my $G          = 'GROW';
   my $GROUNDS    = 5;
-  my $GMIN       = $ENV{ 'FPOOL_PERF_MIN'  } || $WORKERS; #cc20261211 grow policy from env
-  my $GMAX       = $ENV{ 'FPOOL_PERF_MAX'  } || 2 * $GMIN; #cc20261211
-  my $GSTEP      = $ENV{ 'FPOOL_PERF_STEP' } || $GMIN;     #cc20261211
-  my $W          = $GMIN < $GSTEP ? $GSTEP : $GMIN; #cc20261211 first fill forks at least STEP, so idle base is max( MIN, STEP )
+  my $GMIN       = $ENV{ 'FPOOL_PERF_MIN'  } || $WORKERS;
+  my $GMAX       = $ENV{ 'FPOOL_PERF_MAX'  } || 2 * $GMIN;
+  my $GSTEP      = $ENV{ 'FPOOL_PERF_STEP' } || $GMIN;
+  my $W          = $GMIN < $GSTEP ? $GSTEP : $GMIN; # first fill forks at least STEP, so idle base is max( MIN, STEP )
 
   # waits until the pool has $n processes and no messages come for 0.2 s,
   # without fpool_manage(), so nothing is forked
@@ -483,8 +482,8 @@ fpool_set_policy( $P, MIN => $WORKERS, MAX => $WORKERS, STEP => 1, WAIT => $WAIT
     return fpool_count( $G );
     };
 
-  fpool_set_policy( $G, [ $W, $GMAX, $GSTEP, $WAIT ] ); #cc20261211 policy instead of args, ordered, from env
-  fpool_manage( $G, \&worker ); #cc20261211
+  fpool_set_policy( $G, [ $W, $GMAX, $GSTEP, $WAIT ] );
+  fpool_manage( $G, \&worker );
   is( $settle->( $W ), $W, "grow: pool has $W idle workers" );
   my @orig = fpool_pids( $G );
 
@@ -498,13 +497,13 @@ fpool_set_policy( $P, MIN => $WORKERS, MAX => $WORKERS, STEP => 1, WAIT => $WAIT
     my $w0 = time();
     while( time() - $w0 < 30 )
       {
-      my $cc = fpool_manage( $G, \&worker ); #cc20261211 policy args
+      my $cc = fpool_manage( $G, \&worker );
       if( fpool_count( $G ) > $W ) { $grown = time(); last }
       sleep( $LOOP_SLEEP ) if ! $cc and $LOOP_SLEEP > 0;
       }
     # the time the last worker went busy, from its own message. the B message
     # comes right after the busy state, it may be still unread: read until
-    # all are here #cc20261211
+    # all are here
     my $last_busy;
     my %got_b;
     my $bend = time() + 5;
@@ -527,8 +526,8 @@ fpool_set_policy( $P, MIN => $WORKERS, MAX => $WORKERS, STEP => 1, WAIT => $WAIT
     # new workers ready: their idle states read
     my %orig = map { $_ => 1 } @orig;
     my @new  = grep { ! $orig{ $_ } } fpool_pids( $G );
-    #cc20261211 ready when every new pid has a state in fpool_stats(), the idle
-    #cc20261211 states may be read already by the B message loop above
+    # ready when every new pid has a state in fpool_stats(), the idle
+    # states may be read already by the B message loop above
     my $new_re = join( '|', @new );
     my $ready_at;
     while( time() - $grown < 5 )
@@ -546,8 +545,8 @@ fpool_set_policy( $P, MIN => $WORKERS, MAX => $WORKERS, STEP => 1, WAIT => $WAIT
     $settle->( $W );
     }
   is( $fail, 0, 'grow: pool grew in every round' );
-  result( "grow policy min $GMIN, max $GMAX, step $GSTEP, wait $WAIT s", '' ); #cc20261211 shows grow policy
-  result( "grow lag, last busy to new forks, wait $WAIT s, sleep $LOOP_SLEEP s", lat_text( @lag ) ); #cc20261211 shows policy wait
+  result( "grow policy min $GMIN, max $GMAX, step $GSTEP, wait $WAIT s", '' );
+  result( "grow lag, last busy to new forks, wait $WAIT s, sleep $LOOP_SLEEP s", lat_text( @lag ) );
   result( "grow lag, last busy to new workers idle",               lat_text( @ready ) );
 
   fpool_send_to( $G, $_, 'QUIT' ) for fpool_pids( $G );

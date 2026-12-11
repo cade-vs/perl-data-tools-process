@@ -48,7 +48,7 @@
 #
 #  if the supervisor dies without stopping the pools (uncaught signal, KILL,
 #  crash), forked processes keep running. they can detect this by EOF from
-#  fpool_recv_super() (undef with $SOCK_ERR SOCK_E_EOF) or by getppid() change. #cc20261211
+#  fpool_recv_super() (undef with $SOCK_ERR SOCK_E_EOF) or by getppid() change.
 #
 #  NOTE: forked processes finish with exit(), so END blocks and destructors
 #  of objects inherited from the supervisor DO run in forked processes too.
@@ -63,7 +63,7 @@
 #
 #  NOTE: messages sent by a forked process right before it exits may be lost.
 #  when an exited process is reaped (fpool_wait_one(), fpool_wait_all() or
-#  fpool_manage(), which reads before reaping), its socket is closed and its #cc20261211
+#  fpool_manage(), which reads before reaping), its socket is closed and its
 #  unread and queued messages are discarded. a forked process which must
 #  deliver a result before exit should wait for an acknowledge message from
 #  the supervisor (fpool_recv_super()) before it returns.
@@ -76,12 +76,10 @@ use POSIX qw( WNOHANG );
 use IO::Poll qw( POLLIN POLLHUP POLLERR );
 use Net::Tools::Socket::Pair;
 use Net::Tools::Socket::Err;
-#cc20261211 Exception::Sink removed, not used since fpool_recv_from() has no boom(), not in Makefile.PL
 
-our $VERSION = '1.64'; #cc20261206 version bump
+our $VERSION = '1.64';
 
 our @ISA    = qw( Exporter );
-#cc20261211 export list: new fpool_set_policy(), sets the fpool_manage() policy
 our @EXPORT = qw(
                   fpool_set_policy
                   fpool_manage
@@ -123,43 +121,43 @@ our $MSG_QUEUE_MAX = 0;
 our $MSG_SINGLE_LOOP_MAX = 32;
 
 my %POOLS;
-my $SUPER_PID;  # supervisor pid, meaningful only inside forked processes, kept for possible urgent messages #cc20261211
+my $SUPER_PID;  # supervisor pid, meaningful only inside forked processes, kept for possible urgent messages
 my $SUPER_SOCK; # uplink messages socket
 
 # manage policy per pool, set by fpool_set_policy(), used by fpool_manage()
-# named:   fpool_set_policy( $pool, MIN => 4, MAX => 64, STEP => 4, WAIT => 4 ) #cc20261211 WAIT
+# named:   fpool_set_policy( $pool, MIN => 4, MAX => 64, STEP => 4, WAIT => 4 )
 # ordered: fpool_set_policy( $pool, [ $min, $max, $step, $wait ] )
-#cc20261211 undef or negative $min is 0, undef $max or less than $min is $min, undef
-#cc20261211 or less than 1 $step is int( $max / 10 ) + 1, undef or negative $wait is 1,
-#cc20261211 0 does not wait. returns undef for an odd named list, unknown names or
-#cc20261211 anything after the array ref, nothing is changed then
+# undef or negative $min is 0, undef $max or less than $min is $min, undef
+# or less than 1 $step is int( $max / 10 ) + 1, undef or negative $wait is 1,
+# 0 does not wait. returns undef for an odd named list, unknown names or
+# anything after the array ref, nothing is changed then
 sub fpool_set_policy
 {
   my $pool = uc shift; # pool name
 
-  my ( $min, $max, $step, $wait ); #cc20261211 min/max fork count, grow step (may overflow to max+step-1), poll() wait seconds
-  if( ref( $_[ 0 ] ) eq 'ARRAY' )                                   #cc20261211 ordered, in an array ref
+  my ( $min, $max, $step, $wait ); # min/max fork count, grow step (may overflow to max+step-1), poll() wait seconds
+  if( ref( $_[ 0 ] ) eq 'ARRAY' ) # ordered, in an array ref
     {
-    return undef if @_ > 1;                                         #cc20261211 nothing after the array ref
-    ( $min, $max, $step, $wait ) = @{ $_[ 0 ] };                    #cc20261211
+    return undef if @_ > 1; # nothing after the array ref
+    ( $min, $max, $step, $wait ) = @{ $_[ 0 ] };
     }
-  else                                                              #cc20261211 named
+  else
     {
-    return undef if @_ % 2;                                         #cc20261211 odd list
-    my %opt;                                                        #cc20261211
-    while( @_ )                                                     #cc20261211 names are case insensitive
+    return undef if @_ % 2; # odd list
+    my %opt;
+    while( @_ ) # names are case insensitive
       {
-      my $k = uc shift;                                             #cc20261211
-      $opt{ $k } = shift;                                           #cc20261211
+      my $k = uc shift;
+      $opt{ $k } = shift;
       }
-    return undef if grep { ! /^(MIN|MAX|STEP|WAIT)$/ } keys %opt;   #cc20261211 unknown name, likely a typo or a plain list instead of an array ref; MANAGE_WAIT renamed to WAIT
-    ( $min, $max, $step, $wait ) = @opt{ qw( MIN MAX STEP WAIT ) }; #cc20261211
+    return undef if grep { ! /^(MIN|MAX|STEP|WAIT)$/ } keys %opt; # unknown name, likely a typo or a plain list instead of an array ref
+    ( $min, $max, $step, $wait ) = @opt{ qw( MIN MAX STEP WAIT ) };
     }
 
-  $min  = 0    if ! defined $min  or $min < 0;               #cc20261211 caps: negative MIN is 0
-  $max  = $min if ! defined $max  or $max < $min;            #cc20261211 MAX less than MIN is MIN
-  $step = int( $max / 10 ) + 1 if ! defined $step or $step < 1; #cc20261211 STEP below 1 from MAX
-  $wait = 1    if ! defined $wait or $wait < 0; # no endless wait: an exited but not yet reaped process is no longer polled
+  $min  = 0    if ! defined $min  or $min < 0;                  # caps: negative MIN is 0
+  $max  = $min if ! defined $max  or $max < $min;               # MAX less than MIN is MIN
+  $step = int( $max / 10 ) + 1 if ! defined $step or $step < 1; # STEP below 1 from MAX
+  $wait = 1    if ! defined $wait or $wait < 0;                 # no endless wait: an exited but not yet reaped process is no longer polled
 
   my $phr = $POOLS{ $pool } ||= {}; # creates the pool if needed
   $phr->{ 'POLICY' } = { 'MIN' => $min, 'MAX' => $max, 'STEP' => $step, 'WAIT' => $wait };
@@ -167,8 +165,6 @@ sub fpool_set_policy
   return 1;
 }
 
-#cc20261211 fpool_manage( $pool, \&sub, @args ): min, max and step are now taken from
-#cc20261211 the pool policy (fpool_set_policy()), all args after \&sub go to it
 sub fpool_manage
 {
   my $pool = uc shift; # pool name
@@ -177,9 +173,9 @@ sub fpool_manage
 
   return undef unless ref( $fsub ) eq 'CODE';
 
-  my $phr = $POOLS{ $pool }      or return undef; #cc20261211 no policy, no pool
-  my $pol = $phr->{ 'POLICY' }   or return undef; #cc20261211 policy is required
-  my ( $min, $max, $step, $wait ) = @$pol{ qw( MIN MAX STEP WAIT ) }; #cc20261211
+  my $phr = $POOLS{ $pool }      or return undef; # no policy, no pool
+  my $pol = $phr->{ 'POLICY' }   or return undef; # policy is required
+  my ( $min, $max, $step, $wait ) = @$pol{ qw( MIN MAX STEP WAIT ) };
 
 
   my $state_to = $wait;
@@ -212,7 +208,7 @@ sub fpool_manage
     $nc++ if fpool_fork_one( $pool, $fsub, @_ );
     }
 
-  return $xc + $mc + $nc; # total changes: messages received, new processes and exited ones #cc20261211 order
+  return $xc + $mc + $nc; # total changes: messages received, new processes and exited ones
 }
 
 sub fpool_fork_one
@@ -267,7 +263,6 @@ sub fpool_fork_one
 
   close( $forked_sock );
   $SUPER_SOCK = $super_sock;
-  #cc20261211 double blank line removed
 
   # never return to the parent's code, even if $fsub dies inside parent's eval
   my $ex = eval { $fsub->( @_ ) };
@@ -280,7 +275,6 @@ sub fpool_fork_one
   exit $ex;
 }
 
-#cc20261211 comment fixed: it does not stop processes, the flag is the 2nd arg
 # removes the pool, releasing Poll or whatever resource is attached. does not
 # stop the processes. unless 2nd arg is non-zero, first waits for all to exit
 sub fpool_discard
@@ -297,14 +291,14 @@ sub fpool_discard
 }
 
 # reaps all already exited processes of specified pool, with $timeout waits
-# up to it for the rest to exit #cc20261211 timeout noted
-#cc20261211 negative $timeout waits up to abs( $timeout ) for any exit, returns
-#cc20261211 after the first round which reaped something
+# up to it for the rest to exit
+# negative $timeout waits up to abs( $timeout ) for any exit, returns
+# after the first round which reaped something
 # returns count of reaped processes, undef if none
 sub fpool_wait_all
 {
   my $pool = uc shift; # pool name
-  my $to   = shift; # timeout in seconds, >0 waits up to it for all to exit, <0 for the first exit, 0 does not wait #cc20261211
+  my $to   = shift; # timeout in seconds, >0 waits up to it for all to exit, <0 for the first exit, 0 does not wait
 
   my $phr  = $POOLS{ $pool } or return undef;
   return undef unless $phr->{ 'FORKS_COUNT' } > 0;
@@ -407,7 +401,7 @@ sub fpool_recv_from
 
 # returns text report: busy count, forks count and PID => busy state list
 # busy state is from the last fpool_update_state() call, with the time of the
-# last state message #cc20261211 garbled comment fixed
+# last state message
 sub fpool_stats
 {
   my $pool = uc shift; # pool name
@@ -422,7 +416,7 @@ sub fpool_stats
     my $bs  = $pids->{ $pid }{ 'LBS_TIME' }; # last busy state message time
     my $bss = $bs > 0 ? scalar localtime $bs : 'never';
     my $ago = $bs > 0 ? ( time() - $bs ) . ' sec ago' : 'never';
-    $text .= "  $pid => $by [last state at $bss, $ago]\n"; #cc20261211 "last state": LBS_TIME is set by every state message, not only by changes
+    $text .= "  $pid => $by [last state at $bss, $ago]\n"; # LBS_TIME is set by every state message, not only by changes
     }
 
   return $text;
@@ -436,7 +430,7 @@ sub fpool_stats
 # updates per-process busy state, BUSY is 1 or 0,
 # from "STATE:*" (busy) / "STATE:-" (idle)
 # returns processed messages (received) count, 0 for none and undef for error
-#cc20261211 (undef: unknown pool or any error, 0 or more: messages received from all)
+# (undef: unknown pool or any error, 0 or more: messages received from all)
 sub fpool_update_state
 {
   my $pool = uc shift; # pool name
@@ -460,7 +454,7 @@ sub fpool_update_state
       next;
       }
 
-    my $mrl = $MSG_SINGLE_LOOP_MAX; # message read limit, so no single worker keeps the supervisor busy, see $MSG_SINGLE_LOOP_MAX #cc20261211 wording
+    my $mrl = $MSG_SINGLE_LOOP_MAX; # message read limit, so no single worker keeps the supervisor busy, see $MSG_SINGLE_LOOP_MAX
     my $res;
     while( $mrl-- > 0 )
       {
@@ -471,10 +465,10 @@ sub fpool_update_state
         # otherwise poll() keeps returning it as ready, socket is closed when the
         # worker is reaped. 0 with any $SOCK_ERR is temporary, the socket is kept
         $poll->remove( $fh );
-        $pr->{ 'EOF' } = 1; #cc20261211 socket closed, process is exiting, see fpool_manage()
-        #cc20261211 its state is unknown now, it is expected to work on something rather
-        #cc20261211 than idle, so it is counted busy until reaped
-        $pr->{ 'BUSY' } = 1; #cc20261211
+        $pr->{ 'EOF' } = 1; # socket closed, process is exiting, see fpool_manage()
+        # its state is unknown now, it is expected to work on something rather
+        # than idle, so it is counted busy until reaped
+        $pr->{ 'BUSY' } = 1;
         last;
         }
       # oversized message was discarded by socketpair_recv(), read the next one
@@ -537,9 +531,9 @@ sub fpool_pids
 }
 
 # this is really fpool_pid_exists() but shorter :)
-#cc20261211 returns the fork time (time()) of this pid, or undef if the pool does not
-#cc20261211 have it (unknown pid or pool, or already reaped). an exited pid stays
-#cc20261211 in the pool and is still found until it is reaped
+# returns the fork time (time()) of this pid, or undef if the pool does not
+# have it (unknown pid or pool, or already reaped). an exited pid stays
+# in the pool and is still found until it is reaped
 sub fpool_pid
 {
   my $pool = uc shift; # pool name
@@ -567,36 +561,36 @@ sub fpool_busy_count
 
 ### forked sub API ###########################################################
 
-#cc20261211 URG signal and the $urgent arg removed, fpool_manage() waits in poll(),
-#cc20261211 which any message wakes at once. if urgent messages are ever needed (a
-#cc20261211 supervisor which blocks outside fpool_manage()), signal $SUPER_PID only
-#cc20261211 after a successful send ($res == 1): on undef the supervisor is gone and
-#cc20261211 its pid may be reused by an unrelated process. use a signal ignored by
-#cc20261211 default (URG, WINCH), others kill a supervisor without a handler
+# no urgent signal: fpool_manage() waits in poll(), which any message wakes at
+# once. if urgent messages are ever needed (a supervisor which blocks outside
+# fpool_manage()), signal $SUPER_PID only after a successful send ($res == 1):
+# on undef the supervisor is gone and its pid may be reused by an unrelated
+# process. use a signal ignored by default (URG, WINCH), others kill a
+# supervisor without a handler
 sub fpool_send_super
 {
   return undef unless $SUPER_SOCK; # the socket connected to the supervisor
-  return socketpair_send( $SUPER_SOCK, shift() ); #cc20261211 no urgent signal
+  return socketpair_send( $SUPER_SOCK, shift() );
 }
 
-#cc20261211 returns the next message from the supervisor, or undef if there is
-#cc20261211 none or on any error, $SOCK_ERR tells which: SOCK_E_AGAIN nothing
-#cc20261211 waiting, SOCK_E_EOF supervisor gone, SOCK_E_INVAL not a forked process
+# returns the next message from the supervisor, or undef if there is
+# none or on any error, $SOCK_ERR tells which: SOCK_E_AGAIN nothing
+# waiting, SOCK_E_EOF supervisor gone, SOCK_E_INVAL not a forked process
 sub fpool_recv_super
 {
-  return sock_err( SOCK_E_INVAL ) unless $SUPER_SOCK; # the socket connected to the supervisor #cc20261211
-  my $msg;                                                                     #cc20261211
-  return socketpair_recv( $SUPER_SOCK, \$msg ) == 1 ? $msg : undef;           #cc20261211 message or undef
+  return sock_err( SOCK_E_INVAL ) unless $SUPER_SOCK; # the socket connected to the supervisor
+  my $msg;
+  return socketpair_recv( $SUPER_SOCK, \$msg ) == 1 ? $msg : undef; # message or undef
 }
 
 sub fpool_iam_busy
 {
-  fpool_send_super( 'STATE:*' ); #cc20261211 not urgent, URG removed, see fpool_send_super()
+  fpool_send_super( 'STATE:*' );
 }
 
 sub fpool_iam_idle
 {
-  fpool_send_super( 'STATE:-' ); #cc20261211 not urgent, URG removed, see fpool_send_super()
+  fpool_send_super( 'STATE:-' );
 }
 
 ##############################################################################

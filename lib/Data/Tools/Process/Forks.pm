@@ -12,7 +12,7 @@ package Data::Tools::Process::Forks;
 use strict;
 use Exporter;
 use POSIX qw( WNOHANG );
-our $VERSION = '1.64'; #cc20261206 version bump
+our $VERSION = '1.64';
 
 our @ISA    = qw( Exporter );
 our @EXPORT = qw(
