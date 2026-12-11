@@ -945,8 +945,9 @@ order (missing or undef ones get their defaults):
     MAX   processes to grow up to, default MIN (also when less than MIN)
     STEP  processes to fork at once, default int( MAX / 10 ) + 1 (also
           when less than 1)
-    WAIT  seconds fpool_manage() waits for messages, fractions allowed,
-          0 does not wait, default 1 (also when negative)
+    WAIT  seconds fpool_manage() waits for messages, or for exits when no
+          socket is left to poll, fractions allowed, 0 does not wait,
+          default 1 (also when negative)
 
     fpool_set_policy( 'WORKERS', MIN => 4, MAX => 64, STEP => 4, WAIT => 4 );
     fpool_set_policy( 'WORKERS', [ 4, 64, 4, 4 ] );
@@ -1160,9 +1161,8 @@ signals it cares about and call fpool\_signal\_all(), fpool\_stop\_all() or
 fpool\_kill\_all() for each pool. Forked processes inherit the supervisor's
 %SIG and should set their own handlers first.
 - If the supervisor dies without stopping the pools, forked processes keep
-running. They see it as undef from fpool\_recv\_super() with
-`$SOCK_ERR` SOCK\_E\_EOF or a getppid()
-change.
+running. They see it as undef from fpool\_recv\_super() with `$SOCK_ERR`
+SOCK\_E\_EOF or as a getppid() change.
 - Messages sent by a forked process right before it exits may be lost when
 it is reaped. A process which must deliver a result should wait for an
 acknowledge from the supervisor before it returns.

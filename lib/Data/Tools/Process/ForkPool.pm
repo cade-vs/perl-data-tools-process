@@ -116,7 +116,7 @@ our $MSG_QUEUE_MAX = 0;
 # when processing all forked workers for incoming messages, this is the limit that will
 # be read from single worker before continuing to the next one. if there are more messages
 # from the same worker, they will be read on the next loop. the point is to avoid single
-# worker to generate so many messages that the supervisor blocks on reading from this worker
+# worker generating so many messages that the supervisor blocks on reading from this worker
 # only and effectively block the whole group management
 our $MSG_SINGLE_LOOP_MAX = 32;
 
@@ -176,7 +176,6 @@ sub fpool_manage
   my $phr = $POOLS{ $pool }      or return undef; # no policy, no pool
   my $pol = $phr->{ 'POLICY' }   or return undef; # policy is required
   my ( $min, $max, $step, $wait ) = @$pol{ qw( MIN MAX STEP WAIT ) };
-
 
   my $state_to = $wait;
   my $wait_to  = 0;
@@ -712,8 +711,9 @@ order (missing or undef ones get their defaults):
   MAX   processes to grow up to, default MIN (also when less than MIN)
   STEP  processes to fork at once, default int( MAX / 10 ) + 1 (also
         when less than 1)
-  WAIT  seconds fpool_manage() waits for messages, fractions allowed,
-        0 does not wait, default 1 (also when negative)
+  WAIT  seconds fpool_manage() waits for messages, or for exits when no
+        socket is left to poll, fractions allowed, 0 does not wait,
+        default 1 (also when negative)
 
   fpool_set_policy( 'WORKERS', MIN => 4, MAX => 64, STEP => 4, WAIT => 4 );
   fpool_set_policy( 'WORKERS', [ 4, 64, 4, 4 ] );
@@ -940,9 +940,8 @@ fpool_kill_all() for each pool. Forked processes inherit the supervisor's
 =item *
 
 If the supervisor dies without stopping the pools, forked processes keep
-running. They see it as undef from fpool_recv_super() with
-C<$SOCK_ERR> SOCK_E_EOF or a getppid()
-change.
+running. They see it as undef from fpool_recv_super() with C<$SOCK_ERR>
+SOCK_E_EOF or as a getppid() change.
 
 =item *
 

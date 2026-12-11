@@ -97,7 +97,7 @@ is( fpool_set_policy( 'nofork', MIN => 2, MAX => 4, STEP => 1, WAIT => 0 ), 1, '
 is( fpool_set_policy( 'nofork', [ 2, 4, 1, 0 ] ), 1, 'fpool_set_policy() ordered arrayref returns 1' );
 is( fpool_set_policy( 'nofork', min => 2, Wait => 0 ), 1, 'fpool_set_policy() names are case insensitive' );
 is( fpool_set_policy( 'nofork', MIN => 2, 'MAX' ), undef, 'fpool_set_policy() odd named list is undef' );
-is( fpool_set_policy( 'nofork', MIN => 2, MANAGE_WAIT => 1 ), undef, 'fpool_set_policy() unknown name (old MANAGE_WAIT) is undef' );
+is( fpool_set_policy( 'nofork', MIN => 2, MANAGE_WAIT => 1 ), undef, 'fpool_set_policy() unknown name is undef' );
 is( fpool_set_policy( 'nofork', [ 2, 4 ], 1 ), undef, 'fpool_set_policy() args after arrayref is undef' );
 is( fpool_set_policy( 'nofork', 2, 4, 1, 0 ), undef, 'fpool_set_policy() positional list is undef (not names)' );
 is( fpool_count( 'nofork' ), 0, 'fpool_set_policy() creates an empty pool' );

@@ -54,11 +54,7 @@ while( time() < $stop and ! $break_main_loop )
 print "SUPER: stopping all...\n";
 fpool_stop_all( $POOL );
 print "SUPER: waiting all...\n";
-while( fpool_count( $POOL ) > 0 )
-  {
-  fpool_wait_all( $POOL );
-  sleep( 1 );
-  }
+fpool_wait_all( $POOL, 5 ) while fpool_count( $POOL ) > 0;
 print "SUPER: done\n";
 
 

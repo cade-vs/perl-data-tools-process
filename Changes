@@ -26,9 +26,9 @@ Revision history for Perl extension Data::Tools::Process
      set first (undef without one); all args after \&sub are passed to it
    - Data::Tools::Process::ForkPool fpool_manage() returns the total count
      of changes (received messages + exits + new forks) instead of the new
-     forks count only, and waits up to the policy $wait for messages: any
-     message or process exit ends the wait at once, so the main loop needs
-     no sleep. It now reads messages before reaping, so an exited process
+     forks count only, and waits up to the policy WAIT for messages: any
+     message or closed process socket ends the wait at once, so the main
+     loop needs no sleep. It now reads messages before reaping, so an exited process
      is reaped and replaced in the same call and its last messages are read
    - Data::Tools::Process::ForkPool a forked process which closed its socket
      is counted busy until reaped; when no socket is left to poll,
@@ -48,9 +48,9 @@ Revision history for Perl extension Data::Tools::Process
    - Data::Tools::Process::ForkPool fpool_stats() shows the time of the last
      state message of each forked process
    - Data::Tools::Process::ForkPool no longer needs Exception::Sink
-   - Data::Tools::Process::Forks forks_set_max( $max ) is back (missing in
-     the 1.63 release): sets the default max for forks_start_one() when its
-     $max is undef, 8 initially, without argument the machine core count
+   - Data::Tools::Process::Forks forks_set_max( $max ) is back (removed in
+     1.63): sets the default max for forks_start_one() when its $max is
+     undef, 8 initially, without argument the machine core count
    - new tt/t11-data-tools-process-forkpool-perf.pl: ForkPool latency and
      throughput, run by hand, prints a results table; sizes and policy are
      set with FPOOL_PERF_* environment variables (WORKERS, ROUNDS,
@@ -71,11 +71,10 @@ Revision history for Perl extension Data::Tools::Process
      stays an emergency stop (Ctrl-\), while Ctrl-C (INT) is graceful
    - Data::Tools::Process::Forks API changed, not compatible with earlier
      versions:
-     - forks_get_max() removed, the maximum is the 2nd argument of
-       forks_start_one( $name, $max, $coderef, @args ): -1 is the machine
-       core count (read once and cached), other values below 1 do not fork
-       and return '0E0', undef is the default set by forks_set_max( $max )
-       (8 initially, without argument the machine core count)
+     - forks_set_max() and forks_get_max() removed, the maximum is the 2nd
+       argument of forks_start_one( $name, $max, $coderef, @args ): undef
+       is 8, -1 is the machine core count (read once and cached), other
+       values below 1 do not fork and return '0E0'
      - forks_wait_one() removed: every child reaped by the module is
        recorded in a list of exits, returned by the new forks_exits() as an
        array reference of [ $pid, $exit, $signal, $name ], oldest first; the

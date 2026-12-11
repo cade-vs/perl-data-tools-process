@@ -20,7 +20,7 @@
 #   FPOOL_PERF_MSG_SIZE (100)  payload bytes per message
 #   FPOOL_PERF_LOOP_SLEEP (0) main loop sleep when fpool_manage() returns 0
 #   FPOOL_PERF_WAIT  (1)   fpool_manage() policy WAIT, seconds
-#   FPOOL_PERF_MIN   (workers)    grow pool policy MIN, also its idle workers
+#   FPOOL_PERF_MIN   (workers)    grow pool policy MIN, idle base is max( MIN, STEP )
 #   FPOOL_PERF_MAX   (2 * MIN)    grow pool policy MAX
 #   FPOOL_PERF_STEP  (MIN)        grow pool policy STEP
 use strict;
