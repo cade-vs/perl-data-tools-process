@@ -12,7 +12,7 @@ package Data::Tools::Process::Forks;
 use strict;
 use Exporter;
 use POSIX qw( WNOHANG );
-our $VERSION = '1.63';
+our $VERSION = '1.64'; #cc20261206 version bump
 
 our @ISA    = qw( Exporter );
 our @EXPORT = qw(
@@ -44,7 +44,7 @@ my %__FORKS         = ();    # maps pid to name (name is '*' for unnamed ones)
 my $__SIG_WAIT_TO   =  5;    # seconds the signal handler waits for children after TERM, then KILL
 my @__EXITS         = ();    # exited children, oldest first: [ pid, exit code, signal, name ]
 my $__START_WAIT_TO =  0;    # forks_start_one() slot wait timeout, 0 is blocking (default)
-my $__MAX_FORKS     =  8;    # forks_start_one() max when its $max is undef, see forks_set_max() #cc20261205
+my $__MAX_FORKS     =  8;    # forks_start_one() max when its $max is undef, see forks_set_max()
 my $__EXITS_MAX     = undef; # keep only last N entries in @__EXITS, 0 disables recording, undef unlimited
 
 ### FORKS MANAGEMENT #########################################################
@@ -145,7 +145,7 @@ sub forks_wait_count
 sub forks_start_one
 {
   my $name = shift || '*';
-  my $max  = shift // $__MAX_FORKS; #cc20261205 default from forks_set_max(), 8 initially
+  my $max  = shift // $__MAX_FORKS; # default from forks_set_max(), 8 initially
   my $sub  = shift;
 
   $max = __get_max_machine_core_count() if $max == -1;
@@ -260,13 +260,13 @@ sub forks_set_start_wait_to
   $__START_WAIT_TO = $to;
 }
 
-#cc20261205 default max for forks_start_one() when its $max is undef, same values as $max:
-#cc20261205 -1 is the core count, below 1 does not fork. no argument or undef is -1
+# default max for forks_start_one() when its $max is undef, same values as $max:
+# -1 is the core count, below 1 does not fork. no argument or undef is -1
 sub forks_set_max
 {
-  my $max = shift // -1;   #cc20261205
-  $__MAX_FORKS = $max;     #cc20261205
-  return $__MAX_FORKS;     #cc20261205
+  my $max = shift // -1;
+  $__MAX_FORKS = $max;
+  return $__MAX_FORKS;
 }
 
 sub forks_reset_state

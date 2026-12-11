@@ -1,6 +1,40 @@
 
 Revision history for Perl extension Data::Tools::Process
 
+1.64 2026.12.06
+
+   - Data::Tools::Process::ForkPool fpool_recv_from( $pool, $pid ) API
+     changed, not compatible with earlier versions: returns the next queued
+     message or undef (empty queue, no such pool or pid), no scalar
+     reference 3rd argument; a message may be "0", check with defined()
+   - Data::Tools::Process::ForkPool fpool_recv_super() API changed, not
+     compatible with earlier versions: returns the next message from the
+     supervisor or undef (none or any error, $SOCK_ERR tells which:
+     SOCK_E_AGAIN nothing waiting, SOCK_E_EOF supervisor gone), no scalar
+     reference argument
+   - Data::Tools::Process::ForkPool new fpool_pid( $pool, $pid ): fork time
+     of a pid in the pool or undef; a pid stays in the pool until reaped
+   - Data::Tools::Process::ForkPool fpool_send_super( $data, $urgent ): with
+     true $urgent also sends URG to the supervisor; fpool_iam_busy() and
+     fpool_iam_idle() are urgent. URG is ignored by default, a supervisor
+     with $SIG{ 'URG' } = sub {} is woken from sleep() and poll() at once
+   - Data::Tools::Process::ForkPool fpool_manage() returns the total count
+     of changes (exits + received messages + new forks) instead of the new
+     forks count only, and waits up to 1 second for messages, returning as
+     soon as one arrives, so the main loop needs no sleep
+   - Data::Tools::Process::ForkPool fpool_update_state( $pool, $timeout ):
+     optional poll timeout (default 0, do not wait), returns the count of
+     received messages (state ones included) instead of the busy count
+     (undef for no such pool or any error)
+   - Data::Tools::Process::ForkPool new $MSG_SINGLE_LOOP_MAX (default 32,
+     was fixed 8): most messages read from one forked process per
+     fpool_update_state() call
+   - Data::Tools::Process::ForkPool fpool_stats() shows the time of the last
+     state message of each forked process
+   - Data::Tools::Process::ForkPool no longer needs Exception::Sink
+   - new tt/t11-data-tools-process-forkpool-perf.pl: ForkPool latency and
+     throughput, run by hand, prints a results table
+
 1.63 2026.12.05
 
    - Data::Tools::Process::Forks forks_setup_signals( $timeout ): the

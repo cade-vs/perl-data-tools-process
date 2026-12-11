@@ -24,7 +24,7 @@ WriteMakefile(
 
     # Data::Tools::Process::ForkPool
     'Net::Tools'                       => '1.60',
-    'Exception::Sink'                  => 0,
+    #cc20261211 Exception::Sink removed, boom() is no longer used by fpool_recv_from()
 
     },
 

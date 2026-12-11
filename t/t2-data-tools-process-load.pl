@@ -67,12 +67,12 @@ is( forks_set_exits_max(), undef, 'forks_set_exits_max() is unlimited by default
 is( forks_set_exits_max( 3 ), 3, 'forks_set_exits_max( 3 )' );
 is( forks_set_exits_max( -1 ), undef, 'forks_set_exits_max() negative is unlimited' );
 
-is( forks_set_max( 3 ), 3, 'forks_set_max( 3 ) returns the new default max' ); #cc20261205
-is( forks_set_max(), -1, 'forks_set_max() without argument is -1 (core count)' ); #cc20261205
-forks_set_max( 0 );                                                              #cc20261205
-is( forks_start_one( 'never', undef, sub { 0 } ), '0E0', 'forks_start_one() with undef $max uses forks_set_max() default (0: no fork)' ); #cc20261205
-is( forks_count(), 0, 'forks_set_max( 0 ) default did not fork' ); #cc20261205
-forks_set_max( 8 );                                                              #cc20261205
+is( forks_set_max( 3 ), 3, 'forks_set_max( 3 ) returns the new default max' );
+is( forks_set_max(), -1, 'forks_set_max() without argument is -1 (core count)' );
+forks_set_max( 0 );
+is( forks_start_one( 'never', undef, sub { 0 } ), '0E0', 'forks_start_one() with undef $max uses forks_set_max() default (0: no fork)' );
+is( forks_count(), 0, 'forks_set_max( 0 ) default did not fork' );
+forks_set_max( 8 );
 forks_set_start_wait_to( 2 );
 forks_reset_state();
 is( forks_count(), 0, 'forks_reset_state() with no forks' );
@@ -87,6 +87,12 @@ is( fpool_busy_count( 'nopool' ), undef, 'fpool_busy_count() of a missing pool i
 is_deeply( [ fpool_pids( 'nopool' ) ], [], 'fpool_pids() of a missing pool is empty' );
 is( fpool_stats( 'nopool' ),      undef, 'fpool_stats() of a missing pool is undef' );
 is( fpool_discard( 'nopool' ),    undef, 'fpool_discard() of a missing pool is undef' );
+is( fpool_pid( 'nopool', 1 ),    undef, 'fpool_pid() of a missing pool is undef' ); #cc20261211 new fpool_pid()
+is( fpool_recv_from( 'nopool', 1 ), undef, 'fpool_recv_from() of a missing pool is undef' ); #cc20261211
+is( fpool_update_state( 'nopool' ), undef, 'fpool_update_state() of a missing pool is undef' ); #cc20261211
+#cc20261211 fpool_recv_super() returns message or undef, SOCK_E_INVAL outside a forked process
+is( fpool_recv_super(), undef, 'fpool_recv_super() in the supervisor is undef' ); #cc20261211
+is( $Net::Tools::Socket::Err::SOCK_ERR, Net::Tools::Socket::Err::SOCK_E_INVAL(), 'fpool_recv_super() in the supervisor sets SOCK_E_INVAL' ); #cc20261211
 
 ##############################################################################
 

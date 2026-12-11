@@ -839,23 +839,25 @@ Data::Tools::Process::ForkPool - pools of forked processes with messaging
 # SYNOPSIS
 
     use Data::Tools::Process::ForkPool;
+    use Net::Tools::Socket::Err; # $SOCK_ERR, SOCK_E_* in the worker
     use Time::HiRes qw( sleep );
 
     # supervisor main loop
     while( ! $STOP )
       {
-      # reap exited, read states, keep 2..16 workers, grow by 2 when all busy
-      fpool_manage( 'WORKERS', \&worker, 2, 16, 2, @worker_args );
+      # reap exited, read states (waits up to 1 second for messages),
+      # keep 2..16 workers, grow by 2 when all busy
+      my $cc = fpool_manage( 'WORKERS', \&worker, 2, 16, 2, @worker_args );
+      # $cc is changes count, exits + messages + new forks
 
       for my $pid ( @pids_of_interest )
         {
-        my $msg;
-        while( fpool_recv_from( 'WORKERS', $pid, \$msg ) )
+        while( defined( my $msg = fpool_recv_from( 'WORKERS', $pid ) ) )
           {
-          # one message from $pid in $msg
+          # one message from $pid in $msg, may be "0", check defined
           }
+        # undef: no more messages, or $pid is gone if ! fpool_pid( 'WORKERS', $pid )
         }
-      sleep( 0.1 );
       }
     fpool_stop_all( 'WORKERS' );
     fpool_wait_all( 'WORKERS', 5 ); # wait up to 5 seconds for all to exit
@@ -867,10 +869,13 @@ Data::Tools::Process::ForkPool - pools of forked processes with messaging
       fpool_iam_idle();
       while( 1 )
         {
-        my $job;
-        my $res = fpool_recv_super( \$job );
-        return 0 unless defined $res; # supervisor gone
-        if( ! $res ) { sleep( 0.1 ); next } # nothing yet
+        my $job = fpool_recv_super();
+        if( ! defined $job )
+          {
+          return 0 if $SOCK_ERR == SOCK_E_EOF; # supervisor gone
+          sleep( 0.1 ); # nothing yet
+          next;
+          }
         fpool_iam_busy();
         fpool_send_super( "done: $job" );
         fpool_iam_idle();
@@ -915,6 +920,12 @@ $Data::Tools::Process::ForkPool::MSG\_QUEUE\_MAX limits each queue, 0 (the
 default) means no limit. When a queue is full, its oldest messages are
 discarded.
 
+$Data::Tools::Process::ForkPool::MSG\_SINGLE\_LOOP\_MAX (default 32) is the
+most messages fpool\_update\_state() reads from one forked process per call,
+the rest are read on the next calls. It keeps a single forked process which
+sends many messages from holding up the whole pool. It must be 1 or more,
+with 0 no messages are read at all.
+
 # SUPERVISOR FUNCTIONS
 
 ## fpool\_manage( $pool, \\&sub, $min, $max, $step, @args )
@@ -929,8 +940,11 @@ processes running `\&sub->( @args )`:
 $min defaults to 0, $max to $min (also when smaller than $min), $step to
 int( $max / 10 ) + 1. The count may overshoot $max by up to $step - 1.
 
-Should be called periodically from the supervisor's main loop. Returns the
-count of new processes, or undef if \\&sub is not a code reference.
+Should be called periodically from the supervisor's main loop. It waits up
+to 1 second for messages (fpool\_update\_state( $pool, 1 )) and returns as
+soon as one arrives, so the main loop needs no extra sleep. Returns the
+count of changes: reaped processes, received messages and new processes
+together, or undef if \\&sub is not a code reference.
 
 ## fpool\_fork\_one( $pool, \\&sub, @args )
 
@@ -970,13 +984,19 @@ With non-zero $immediate the pool is removed at once: processes still in
 it are never reaped by the pool (they stay zombies after they exit) and
 their sockets are closed. Returns 1, or undef if there is no such pool.
 
-## fpool\_update\_state( $pool )
+## fpool\_update\_state( $pool, $timeout )
 
-Reads pending messages from the forked processes without waiting, up to 8
-per process per call, the rest are read on the next call. "STATE:\*" and
-"STATE:-" update the busy state of the process, other messages are queued
-for fpool\_recv\_from(). Returns the busy count (0 for a pool which has not
-forked yet), or undef if there is no such pool.
+Waits up to $timeout seconds (fractions allowed, 0 or missing does not
+wait) until a forked process sends a message or closes its socket (exits),
+then reads pending messages, up to $MSG\_SINGLE\_LOOP\_MAX (32) per process per
+call, the rest are read on the next calls. A closed socket is no longer
+polled, it is closed when the process is reaped. "STATE:\*" and "STATE:-"
+update the busy state of the process and its last state time (see
+fpool\_stats()), other messages are queued for fpool\_recv\_from(). A negative
+$timeout waits without limit. Returns the count of messages received from
+all forked processes of the pool, state ones included: 0 or more (0 when
+none was received or the pool has not forked yet), or undef if there is no
+such pool or on any error. Use fpool\_busy\_count() for the busy count.
 
 ## fpool\_count( $pool ) / fpool\_busy\_count( $pool )
 
@@ -996,10 +1016,21 @@ The list is as of the last reap (fpool\_wait\_one(), fpool\_wait\_all() or
 fpool\_manage()): it also holds processes which have already exited (or
 closed their socket) but are not reaped yet.
 
+## fpool\_pid( $pool, $pid )
+
+Returns the fork time (time(), seconds) of the process $pid in the pool, or
+undef if the pool does not have it (unknown pid or pool). A process stays
+in the pool until it is reaped (fpool\_wait\_one(), fpool\_wait\_all() or
+fpool\_manage()), so an exited but not yet reaped pid is still found. A
+forked process which needs its own start time should save it as the first
+thing in its sub.
+
 ## fpool\_stats( $pool )
 
 Returns a text report: pool name, busy and process counts and the busy
-state ('\*' busy, '-' idle) of each pid. undef if there is no such pool.
+state ('\*' busy, '-' idle) of each pid, with the local time of its last
+state message (repeated states included) and how many seconds ago it was,
+"never" if none came yet. undef if there is no such pool.
 
 ## fpool\_signal\_all( $pool, $signal )
 
@@ -1015,34 +1046,51 @@ Sends message $data to the forked process $pid. Returns the
 socketpair\_send() result: 1 sent, 0 not sent (queue full, etc.), undef
 if the process closed its socket, or undef if there is no such pool or pid.
 
-## fpool\_recv\_from( $pool, $pid, \\$data )
+## fpool\_recv\_from( $pool, $pid )
 
-Takes the next queued message from the forked process $pid into $data.
-Returns 1 for a message, 0 if the queue is empty, undef if there is no
-such pool or pid. $data is set to undef whenever the result is not 1.
-Dies (boom) if \\$data is not a scalar reference. Messages are queued only
-by fpool\_update\_state() (and fpool\_manage()).
+Returns the next queued message from the forked process $pid, or undef if
+the queue is empty or there is no such pool or pid. A message may be "0"
+(empty messages cannot be sent), so check the result with defined().
+Messages are queued only by fpool\_update\_state() (and fpool\_manage()). Not
+compatible with 1.63 and earlier, which took a scalar reference as 3rd
+argument and returned 1 or 0.
+
+undef does not tell an empty queue from a process which is gone: the
+queue of a reaped process is discarded with it. Use fpool\_pid( $pool, $pid )
+to tell them apart, it returns undef once $pid is no longer in the pool.
 
 # FORKED PROCESS FUNCTIONS
 
 These work only in a process forked by fpool\_fork\_one() or fpool\_manage(),
-elsewhere they return undef.
+elsewhere they return undef (fpool\_recv\_super() then sets $SOCK\_ERR to
+SOCK\_E\_INVAL).
 
-## fpool\_send\_super( $data )
+## fpool\_send\_super( $data, $urgent )
 
 Sends message $data to the supervisor. Returns the socketpair\_send()
 result: 1 sent, 0 not sent, undef if the supervisor is gone.
 
-## fpool\_recv\_super( \\$data )
+With true $urgent it also sends the URG signal to the supervisor. URG is
+ignored by default, so it changes nothing unless the supervisor has a
+handler: with `$SIG{ 'URG' } = sub {};` the signal interrupts the
+supervisor's sleep() and poll() (fpool\_update\_state(), fpool\_manage()),
+so it sees the message at once instead of after its sleep.
 
-Reads the next message from the supervisor into $data, does not wait.
-Returns the socketpair\_recv() result: 1 for a message, 0 if nothing is
-waiting, undef if the supervisor is gone.
+## $data = fpool\_recv\_super()
+
+Returns the next message from the supervisor, or undef if there is none or
+on any error. It does not block. A message may be "0", so check the result
+with defined(). On undef, `$SOCK_ERR` ([Net::Tools::Socket::Err](https://metacpan.org/pod/Net%3A%3ATools%3A%3ASocket%3A%3AErr)) tells
+why: SOCK\_E\_AGAIN nothing is waiting, SOCK\_E\_EOF the supervisor is gone,
+SOCK\_E\_TOOBIG an oversized message was discarded, SOCK\_E\_INVAL not called
+in a forked process. Not compatible with 1.63 and earlier, which took a
+scalar reference and returned 1, 0 or undef.
 
 ## fpool\_iam\_busy() / fpool\_iam\_idle()
 
 Report the busy or idle state to the supervisor, as seen by
-fpool\_busy\_count() and used by fpool\_manage() to grow the pool.
+fpool\_busy\_count() and used by fpool\_manage() to grow the pool. Both are
+sent as urgent, see fpool\_send\_super().
 
 Return the fpool\_send\_super() result: 1 sent, 0 not sent, undef if the
 supervisor is gone. On 0 (the socket queue to the supervisor is full) the
@@ -1051,6 +1099,11 @@ the call should be repeated later, until it returns 1.
 
 # NOTES
 
+- Urgent messages (fpool\_send\_super( $data, 1 ), fpool\_iam\_busy(),
+fpool\_iam\_idle()) send the URG signal to the supervisor. A supervisor which
+sleeps in its main loop should set `$SIG{ 'URG' } = sub {};`, then a
+worker state change wakes it at once, for example to grow the pool. Without
+a handler URG is ignored and the change is seen after the sleep.
 - Forked processes must not change their process group (setpgrp(), setsid(),
 daemonizing), otherwise the pool never reaps or signals them.
 - The pools should be the only means of forking in the supervisor. Other code
@@ -1062,7 +1115,8 @@ signals it cares about and call fpool\_signal\_all(), fpool\_stop\_all() or
 fpool\_kill\_all() for each pool. Forked processes inherit the supervisor's
 %SIG and should set their own handlers first.
 - If the supervisor dies without stopping the pools, forked processes keep
-running. They see it as undef from fpool\_recv\_super() or a getppid()
+running. They see it as undef from fpool\_recv\_super() with
+`$SOCK_ERR` SOCK\_E\_EOF or a getppid()
 change.
 - Messages sent by a forked process right before it exits may be lost when
 it is reaped. A process which must deliver a result should wait for an

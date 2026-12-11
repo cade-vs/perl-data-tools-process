@@ -27,6 +27,7 @@ use Test::More;
 use POSIX qw( WNOHANG );
 use Time::HiRes qw( time sleep );
 use Net::Tools::Socket::Pair;
+use Net::Tools::Socket::Err; #cc20261211 $SOCK_ERR for fpool_recv_super()
 use Data::Tools::Process::ForkPool;
 
 ok( defined $Data::Tools::Process::ForkPool::VERSION, 'Data::Tools::Process::ForkPool loaded' );
@@ -45,18 +46,20 @@ sub worker
   fpool_iam_idle();
   while( 4 )
     {
-    my $msg;
-    my $res = fpool_recv_super( \$msg );
-    return 0 unless defined $res; # supervisor gone
-    if( ! $res ) # nothing yet
+    #cc20261211 fpool_recv_super() returns the message or undef, $SOCK_ERR tells why
+    my $msg = fpool_recv_super();
+    if( ! defined $msg )
       {
-      sleep( 0.02 );
+      return 0 if $SOCK_ERR == SOCK_E_EOF; # supervisor gone
+      sleep( 0.02 ); # nothing yet
       next;
       }
     if(    $msg eq 'BUSY'  ) { fpool_iam_busy() }
     elsif( $msg eq 'IDLE'  ) { fpool_iam_idle() }
     elsif( $msg eq 'PING'  ) { fpool_send_super( "PONG $tag $$ " . getpgrp( 0 ) ) }
     elsif( $msg eq 'SPAM'  ) { fpool_send_super( "m$_" ) for 1 .. 5 }
+    elsif( $msg eq 'ZERO'  ) { fpool_send_super( '0' ) } #cc20261211 false but defined message
+    elsif( $msg eq '0'     ) { fpool_send_super( 'GOT0' ) } #cc20261211 "0" from the supervisor is a message
     elsif( $msg eq 'QUIT'  ) { return 7 }
     elsif( $msg eq 'DIE'   ) { die "worker died (expected by the test)\n" }
     }
@@ -86,7 +89,8 @@ sub alive_count
 sub stats_pids
 {
   my $pool = shift;
-  return map { /^\s+(\d+) => [*-]$/ ? $1 : () } split /\n/, ( fpool_stats( $pool ) // '' );
+  return map { /^\s+(\d+) => [*-] / ? $1 : () } #cc20261211 stats lines now end with last change time
+         split /\n/, ( fpool_stats( $pool ) // '' );
 }
 
 sub recv_one
@@ -94,7 +98,8 @@ sub recv_one
   my $pool = shift;
   my $pid  = shift;
   my $data = shift;
-  return wait_until( sub { fpool_update_state( $pool ); fpool_recv_from( $pool, $pid, $data ) } );
+  #cc20261211 fpool_recv_from() returns the message, undef when none
+  return wait_until( sub { fpool_update_state( $pool ); defined( $$data = fpool_recv_from( $pool, $pid ) ) } );
 }
 
 # stop all of pool and reap them
@@ -154,8 +159,15 @@ is( scalar @pids, 3, 'fpool_stats() lists all processes' );
 # fpool_pids() lists the same pids as fpool_stats(), count in scalar context
 is_deeply( [ sort { $a <=> $b } fpool_pids( 'TEST' ) ], [ sort { $a <=> $b } @pids ], 'fpool_pids() lists all processes, name is case insensitive' );
 is( scalar( fpool_pids( $P ) ), fpool_count( $P ), 'fpool_pids() in scalar context is the process count' );
+#cc20261211 fpool_pid() returns the fork time, undef for unknown pid or pool
+ok( ( grep { abs( fpool_pid( $P, $_ ) - time() ) < 5 } @pids ) == 3, 'fpool_pid() returns the fork time of each process' );
+is( fpool_pid( $P, 1 ),          undef, 'fpool_pid() of unknown pid is undef' );
+is( fpool_pid( 'NOPE', $pids[ 0 ] ), undef, 'fpool_pid() of unknown pool is undef' );
 
-ok( wait_until( sub { fpool_update_state( $P ); 1 } ), 'fpool_update_state() reads idle states' );
+#cc20261211 fpool_update_state() returns received messages count, wait for all 3 idle states
+my $smc = 0;
+ok( wait_until( sub { $smc += fpool_update_state( $P ); $smc >= 3 } ), 'fpool_update_state() reads idle states' );
+is( $smc, 3, 'fpool_update_state() counts state messages' );
 is( fpool_busy_count( $P ), 0, 'all processes are idle' );
 
 my $msg;
@@ -174,60 +186,114 @@ my ( $pool_pgrp ) = keys %pgrp;
 isnt( $pool_pgrp, $MAIN_PGRP, 'pool process group is not the supervisor one' );
 is( $pool_pgrp, $pids[ 0 ], 'pool process group is the first forked pid' );
 
-is( fpool_manage( $P, \&worker, 3, 6, 2, 'A' ), 0, 'fpool_manage() does not grow when not all are busy' );
+is( fpool_manage( $P, \&worker, 3, 6, 2, 'A' ), 0, 'fpool_manage() does not grow when not all are busy, no changes' ); #cc20261211 returns changes count
 
 ##############################################################################
 # growing when all busy, max + step - 1 overflow
 ##############################################################################
 
-fpool_send_to( $P, $_, 'BUSY' ) for stats_pids( $P );
-ok( wait_until( sub { fpool_update_state( $P ) == 3 } ), 'all 3 busy' );
+#cc20261211 fpool_update_state() no longer returns the busy count, check
+#cc20261211 fpool_busy_count() after it; fpool_manage() returns all changes
+#cc20261211 (exits + messages + new forks), all states are read before it
+# polls states until the busy count is $n
+sub busy_until
+{
+  my $pool = shift;
+  my $n    = shift;
+  return wait_until( sub { fpool_update_state( $pool ); fpool_busy_count( $pool ) == $n } );
+}
 
-is( fpool_manage( $P, \&worker, 3, 6, 2, 'A' ), 2, 'fpool_manage() grows by step when all are busy' );
+fpool_send_to( $P, $_, 'BUSY' ) for stats_pids( $P );
+ok( busy_until( $P, 3 ), 'all 3 busy' ); #cc20261211
+
+is( fpool_manage( $P, \&worker, 3, 6, 2, 'A' ), 2, 'fpool_manage() grows by step when all are busy, only new forks changed' ); #cc20261211
 is( fpool_count( $P ), 5, 'fpool_count() after growing' );
 
+#cc20261211 stats lines end with the last state time
 my $stats = fpool_stats( $P );
 like( $stats, qr/^POOL \[TEST\] busy \[3\] forks \[5\]$/m, 'fpool_stats() header' );
-is( scalar( () = $stats =~ /^  \d+ => \*$/mg ), 3, 'fpool_stats() lists 3 busy' );
-is( scalar( () = $stats =~ /^  \d+ => -$/mg ), 2, 'fpool_stats() lists 2 idle' );
+is( scalar( () = $stats =~ /^  \d+ => \* /mg ), 3, 'fpool_stats() lists 3 busy' ); #cc20261211
+is( scalar( () = $stats =~ /^  \d+ => - /mg ), 2, 'fpool_stats() lists 2 idle' ); #cc20261211
+#cc20261211 every process line has its last state time or "never"
+is( scalar( () = $stats =~ /^  \d+ => [*-] \[last state at (?:never, never|\S.*\S, \d+ sec ago)\]$/mg ), 5, 'fpool_stats() lines show last state time or never' );
+is( scalar( () = $stats =~ /^  \d+ => \* \[last state at \S.*\S, \d+ sec ago\]$/mg ), 3, 'fpool_stats() shows last state time' ); #cc20261211 "last state"
 
 fpool_send_to( $P, $_, 'BUSY' ) for stats_pids( $P );
-ok( wait_until( sub { fpool_update_state( $P ) == 5 } ), 'all 5 busy' );
+ok( busy_until( $P, 5 ), 'all 5 busy' ); #cc20261211
 is( fpool_manage( $P, \&worker, 3, 6, 2, 'A' ), 2, 'fpool_manage() grows by step below max' );
 is( fpool_count( $P ), 7, 'pool may overflow up to max + step - 1' );
 
 fpool_send_to( $P, $_, 'BUSY' ) for stats_pids( $P );
-ok( wait_until( sub { fpool_update_state( $P ) == 7 } ), 'all 7 busy' );
-is( fpool_manage( $P, \&worker, 3, 6, 2, 'A' ), 0, 'fpool_manage() does not grow at or above max' );
+ok( busy_until( $P, 7 ), 'all 7 busy' ); #cc20261211
+is( fpool_manage( $P, \&worker, 3, 6, 2, 'A' ), 0, 'fpool_manage() does not grow at or above max, no changes' ); #cc20261211
 
 fpool_send_to( $P, $_, 'IDLE' ) for stats_pids( $P );
-ok( wait_until( sub { fpool_update_state( $P ) == 0 } ), 'all idle again' );
+ok( busy_until( $P, 0 ), 'all idle again' ); #cc20261211
+
+#cc20261211 fpool_update_state() timeout: waits when nothing comes, returns at once on a message
+  {
+  my $ut = time();
+  is( fpool_update_state( $P, 0.3 ), 0, 'fpool_update_state() with timeout and no messages returns 0' );
+  my $ud = time() - $ut;
+  ok( $ud >= 0.25 && $ud < 1, 'fpool_update_state() waits about the timeout' );
+  fpool_send_to( $P, ( stats_pids( $P ) )[ 0 ], 'IDLE' );
+  $ut = time();
+  is( fpool_update_state( $P, 3 ), 1, 'fpool_update_state() with timeout reads the arriving message' );
+  ok( time() - $ut < 2, 'fpool_update_state() with timeout returns soon after a message' );
+  }
 
 ##############################################################################
 # messages and queue limit
 ##############################################################################
 
+#cc20261211 fpool_recv_from( $pool, $pid ) returns the message, undef when none
 my $pid0 = ( stats_pids( $P ) )[ 0 ];
-is( fpool_recv_from( $P, $pid0, \$msg ), 0, 'fpool_recv_from() with empty queue is 0' );
-is( fpool_recv_from( $P, 1, \$msg ),     undef, 'fpool_recv_from() of unknown pid is undef' );
+is( fpool_recv_from( $P, $pid0 ), undef, 'fpool_recv_from() with empty queue is undef' ); #cc20261211
+is( fpool_recv_from( $P, 1 ),     undef, 'fpool_recv_from() of unknown pid is undef' ); #cc20261211
+is( fpool_recv_from( 'NOPE', $pid0 ), undef, 'fpool_recv_from() of unknown pool is undef' ); #cc20261211
 is( fpool_send_to( $P, 1, 'PING' ),      undef, 'fpool_send_to() of unknown pid is undef' );
 
   {
   local $Data::Tools::Process::ForkPool::MSG_QUEUE_MAX = 3;
   fpool_send_to( $P, $pid0, 'SPAM' );
   fpool_send_to( $P, $pid0, 'BUSY' );
-  ok( wait_until( sub { fpool_update_state( $P ) == 1 } ), 'state message after spam is applied' );
+  #cc20261211 count messages: 5 spam + 1 state
+  my $mc = 0;
+  ok( wait_until( sub { $mc += fpool_update_state( $P ); fpool_busy_count( $P ) == 1 } ), 'state message after spam is applied' );
+  is( $mc, 6, 'fpool_update_state() counts state and other messages' ); #cc20261211
   my @got;
-  push @got, $msg while fpool_recv_from( $P, $pid0, \$msg );
+  push @got, $msg while defined( $msg = fpool_recv_from( $P, $pid0 ) ); #cc20261211
   is_deeply( \@got, [ qw( m3 m4 m5 ) ], '$MSG_QUEUE_MAX keeps the newest messages' );
   fpool_send_to( $P, $pid0, 'IDLE' );
-  ok( wait_until( sub { fpool_update_state( $P ) == 0 } ), 'idle again' );
+  ok( busy_until( $P, 0 ), 'idle again' ); #cc20261211
+  }
+
+#cc20261211 $MSG_SINGLE_LOOP_MAX limits messages read from one process per call
+  {
+  local $Data::Tools::Process::ForkPool::MSG_SINGLE_LOOP_MAX = 2;
+  fpool_send_to( $P, $pid0, 'SPAM' );
+  sleep( 0.3 ); # all 5 are waiting
+  is_deeply( [ map { fpool_update_state( $P ) } 1 .. 4 ], [ 2, 2, 1, 0 ], '$MSG_SINGLE_LOOP_MAX limits reads per call' );
+  my @got;
+  push @got, $msg while defined( $msg = fpool_recv_from( $P, $pid0 ) );
+  is_deeply( \@got, [ qw( m1 m2 m3 m4 m5 ) ], 'limited reads keep all messages in order' );
+  }
+
+#cc20261211 "0" is a message, not the end of the queue
+  {
+  fpool_send_to( $P, $pid0, 'ZERO' );
+  ok( recv_one( $P, $pid0, \$msg ), 'fpool_recv_from() returns "0" message as defined' );
+  is( $msg, '0', 'fpool_recv_from() "0" message' );
+  #cc20261211 "0" sent by the supervisor is received by fpool_recv_super() as a message
+  fpool_send_to( $P, $pid0, '0' );
+  ok( recv_one( $P, $pid0, \$msg ), 'fpool_recv_super() gets "0" message' );
+  is( $msg, 'GOT0', 'fpool_recv_super() "0" message is defined' );
   }
 
   {
   fpool_send_to( $P, $pid0, 'SPAM' );
   my @got;
-  wait_until( sub { fpool_update_state( $P ); push @got, $msg while fpool_recv_from( $P, $pid0, \$msg ); @got >= 5 } );
+  wait_until( sub { fpool_update_state( $P ); push @got, $msg while defined( $msg = fpool_recv_from( $P, $pid0 ) ); @got >= 5 } ); #cc20261211
   is_deeply( \@got, [ qw( m1 m2 m3 m4 m5 ) ], 'no queue limit by default' );
   }
 
@@ -259,7 +325,7 @@ is( fpool_manage( $X, \&worker, 3, 3, 1, 'X' ), 3, 'started 3 processes' );
 my ( $xq, $xd, $xk ) = stats_pids( $X );
 
 fpool_send_to( $X, $xq, 'BUSY' );
-ok( wait_until( sub { fpool_update_state( $X ) == 1 } ), 'one busy' );
+ok( wait_until( sub { fpool_update_state( $X ); fpool_busy_count( $X ) == 1 } ), 'one busy' ); #cc20261211 busy count is no longer returned
 
 my $main_pid = $$;
 fpool_send_to( $X, $xq, 'QUIT' );
@@ -286,6 +352,9 @@ is_deeply( $exits{ $xq }, [ 7,   0 ], 'fpool_wait_one() returns sub return value
 is_deeply( $exits{ $xd }, [ 255, 0 ], 'fpool_wait_one() returns 255 when sub dies' );
 is_deeply( $exits{ $xk }, [ 0,   9 ], 'fpool_wait_one() returns the exit signal' );
 is( fpool_busy_count( $X ), 0, 'busy count drops when a busy process is reaped' );
+#cc20261211 reaped pid is no longer in the pool, its fpool_recv_from() undef is not an empty queue
+is( fpool_pid( $X, $xq ),        undef, 'fpool_pid() of reaped process is undef' );
+is( fpool_recv_from( $X, $xq ),  undef, 'fpool_recv_from() of reaped process is undef' );
 like( fpool_stats( $X ), qr/^POOL \[EXITS\] busy \[0\] forks \[0\]$/m, 'fpool_stats() of empty pool' );
 
 ##############################################################################
@@ -355,8 +424,10 @@ ok( time() - $wt < 4, 'fpool_wait_all() returns soon after the last exit' );
 my $epid = fpool_fork_one( $W, sub { 0 } );
 sleep( 0.5 );
 is_deeply( [ fpool_pids( $W ) ], [ $epid ], 'fpool_pids() lists exited process until reaped' );
+ok( fpool_pid( $W, $epid ), 'fpool_pid() finds exited process until reaped' ); #cc20261211
 is( fpool_wait_all( $W, -1 ), 1, 'fpool_wait_all() with negative timeout still reaps exited' );
 is( scalar( my @rp = fpool_pids( $W ) ), 0, 'fpool_pids() drops the reaped process' );
+is( fpool_pid( $W, $epid ), undef, 'fpool_pid() drops the reaped process' ); #cc20261211
 
 ##############################################################################
 # fpool_discard()
@@ -379,6 +450,22 @@ ok( time() - $it < 1, 'fpool_discard() immediate does not wait' );
 is( fpool_count( $D ), undef, 'immediately discarded pool is gone' );
 kill( 'KILL', $ipid );
 is( waitpid( $ipid, 0 ), $ipid, 'immediately discarded process is left to the caller to reap' );
+
+#cc20261211 fpool_recv_super() returns undef with SOCK_E_EOF when the supervisor closes
+  {
+  my $epid = fpool_fork_one( 'EOF', sub {
+                             while( 1 )
+                               {
+                               my $m = fpool_recv_super();
+                               return 9 if ! defined $m and $SOCK_ERR == SOCK_E_EOF;
+                               sleep( 0.02 );
+                               }
+                             } );
+  sleep( 0.2 );
+  fpool_discard( 'EOF', 1 ); # closes the supervisor side socket
+  ok( wait_until( sub { waitpid( $epid, WNOHANG ) == $epid } ), 'forked process exits when the supervisor socket closes' );
+  is( $? >> 8, 9, 'fpool_recv_super() sees SOCK_E_EOF' );
+  }
 
 ##############################################################################
 
