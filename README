@@ -2,7 +2,8 @@ Data::Tools::Process
 ==============
 
 Data::Tools::Process provides process control functions: daemonizing, pid
-files, forked process control and pools of forked processes with messaging.
+files, forked process control, pools of forked processes with messaging,
+and flag-only signal handlers with %SIG save/restore (Data::Tools::Process::Sigs).
 Split from Data::Tools in 1.60, module names did not change.
 
 INSTALLATION
@@ -17,6 +18,7 @@ To install this module type the following:
 DEPENDENCIES
 
 Data::Tools::Process requires Data::Tools and Net::Tools.
+Data::Tools::Process::Sigs uses only core modules (Config, POSIX).
 
 COPYRIGHT AND LICENCE
 

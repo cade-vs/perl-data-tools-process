@@ -816,7 +816,8 @@ must be retried:
 
 # SEE ALSO
 
-[Parallel::ForkManager](https://metacpan.org/pod/Parallel%3A%3AForkManager), [fork(2)](http://man.he.net/man2/fork), [waitpid(2)](http://man.he.net/man2/waitpid), [POSIX](https://metacpan.org/pod/POSIX)
+[Parallel::ForkManager](https://metacpan.org/pod/Parallel%3A%3AForkManager), [fork(2)](http://man.he.net/man2/fork), [waitpid(2)](http://man.he.net/man2/waitpid), [POSIX](https://metacpan.org/pod/POSIX),
+[Data::Tools::Process::Sigs](https://metacpan.org/pod/Data%3A%3ATools%3A%3AProcess%3A%3ASigs)
 
 # AUTHOR
 
@@ -1173,7 +1174,228 @@ for the supervisor only should check $$.
 # SEE ALSO
 
 [Net::Tools::Socket::Pair](https://metacpan.org/pod/Net%3A%3ATools%3A%3ASocket%3A%3APair), [Net::Tools::Socket::Err](https://metacpan.org/pod/Net%3A%3ATools%3A%3ASocket%3A%3AErr),
-[Data::Tools::Process::Forks](https://metacpan.org/pod/Data%3A%3ATools%3A%3AProcess%3A%3AForks)
+[Data::Tools::Process::Forks](https://metacpan.org/pod/Data%3A%3ATools%3A%3AProcess%3A%3AForks), [Data::Tools::Process::Sigs](https://metacpan.org/pod/Data%3A%3ATools%3A%3AProcess%3A%3ASigs)
+
+# AUTHOR
+
+    Vladi Belperchinov-Shabanski "Cade"
+          <cade@noxrun.com>
+    http://cade.noxrun.com/
+
+# COPYRIGHT AND LICENSE
+
+Copyright (c) 2026 Vladi Belperchinov-Shabanski "Cade"
+
+This program is free software; you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the
+Free Software Foundation; either version 2 of the License, or (at your
+option) any later version.
+# NAME
+
+Data::Tools::Process::Sigs - signal flags and %SIG save/restore
+
+# SYNOPSIS
+
+    use Data::Tools::Process::Sigs;
+
+    # save the caller's handlers, install flag handlers
+    my $frame = sig_push( 'SIGSET_DAEMON' );
+    sig_reset();
+    sig_flags_install( 'SIGSET_CTRL' );
+
+    # main loop
+    while( 1 )
+      {
+      last if sig_pending( 'INT', 'TERM' ); # sum of both, resets them
+      reload_config() if sig_pending( 'HUP' );
+      my ( $u1, $u2 ) = sig_pending( 'SIGSET_USR' );
+      ...
+      }
+
+    # protect END blocks from stray signals, then exit
+    sig_ignore( 'SIGSET_CTRL' );
+    exit( 0 );
+
+    # or give the caller's handlers back
+    sig_pop( $frame );
+
+    # forked process, start clean
+    my $pid = fork();
+    if( ! $pid )
+      {
+      sig_reinit();
+      ...
+      }
+
+# DESCRIPTION
+
+Signal handlers installed by sig\_flags\_install() only increment a counter
+for the received signal. The program checks the counters in its main loop
+with sig\_pending() (get the flags values and reset them) or sig\_peek()
+(just get values and leave flags as is), and runs the
+actual handling code there. Handlers never run high-level code at random
+places, never call object methods and hold no references, at the price of
+a lag between the signal and its handling, up to the next check.
+
+sig\_push() and sig\_pop() save and restore %SIG values without local(), so
+the restore happens only where it is called, not when exit() or die()
+unwinds the stack.
+
+Signals and handlers are process-wide, so the counters and the save stack
+are process globals, shared by all code in the process (all servers, pools,
+etc.). A signal is counted once: the first sig\_pending() for it takes the value
+and resets the flag. Multiple flags can be read at once as separate values or
+together as cumulative single one (f.e INT+TERM, see below).
+
+All functions are exported by default.
+
+# SIGNAL NAMES AND SETS
+
+Signals may be given as names with or without SIG prefix, in any case
+('TERM', 'SIGTERM', 'term'), or as numbers (15). Aliases (CLD and CHLD,
+etc.) are the same signal. KILL and STOP (and 0) cannot be caught or
+ignored and are not accepted. Unknown names rise exception.
+
+Signal numbers must be plain decimal numbers, exactly as perl lists them:
+15 is accepted, 015, +15, 15.0 and 0xF are not and die as unknown.
+
+Real-time signals may be given as RTMIN, RTMAX and RT&lt;n> (with or without
+SIG prefix, in any case: 'RT3', 'SIGRT3', 'rt3'). RT&lt;n> is always RTMIN+n,
+RT0 is RTMIN. The range is taken at run time from POSIX::SIGRTMIN() and
+POSIX::SIGRTMAX() (the C library reserves the first real-time signals for
+itself, glibc RTMIN is 34, not 32), perl build-time values are used if
+these are missing. RTMIN and RTMAX use the same run-time range, so RT0 and
+RTMIN are always the same signal. RT&lt;n> above RTMAX, and any real-time
+name without real-time signals, dies.
+RTMIN+n and RTMAX-n forms (bash, systemd) are not accepted, use RT&lt;n>.
+Perl names the real-time signals between RTMIN and RTMAX NUM35, NUM36,
+etc., the same signal given in any form (RT4, NUM38, 38) is the same
+signal here.
+
+Named sets start with SIGSET\_ and expand to their signals in place:
+
+    SIGSET_INT     INT TERM
+    SIGSET_TERM    INT TERM (alias for SIGSET_INT)
+    SIGSET_USR     USR1 USR2
+    SIGSET_CTRL    INT TERM HUP USR1 USR2
+    SIGSET_DAEMON  INT TERM HUP USR1 USR2 CHLD
+    SIGSET_RT      RTMIN RTMAX RT1 RT2 .. (all real-time signals)
+    SIGSET_DX      the signals of SIGSET_DAEMON and SIGSET_RT (daemon extended)
+
+SIGSET\_RT and SIGSET\_DX are filled when the module is loaded, from the
+run-time real-time range. Without real-time signals SIGSET\_RT is empty and
+SIGSET\_DX is the same as SIGSET\_DAEMON.
+
+More sets can be added to %Data::Tools::Process::Sigs::SIGSET, the key
+must start with SIGSET\_, the value is an array reference of signal names
+only. Nested sets are not allowed: a set name inside a set dies as unknown
+signal. Sets are static data, the caller adding a set is responsible for
+its correct content. Each signal is used once, duplicates are dropped and
+the first position is kept.
+
+Only upper case alphanumeric signal names (A-Z, 0-9) and set names (A-Z,
+0-9 and \_) are supported in %SIGSET keys and values. Names given to the
+functions are upper-cased and trimmed, so any case and surrounding spaces
+are accepted there.
+
+# FUNCTIONS
+
+## sig\_flags\_install( @signals )
+
+Installs the flag handler for the signals. Returns the count of signals.
+
+## sig\_pending( @signals )
+
+Returns the received counts of the signals and resets them to 0. In list
+context returns one count per signal, in the order given (after set
+expansion), in scalar context returns their sum:
+
+    if( sig_pending( 'INT', 'TERM' ) ) { ... }
+    my ( $hup, $usr1 ) = sig_pending( 'HUP', 'USR1' );
+
+Counts of standard signals are not exact numbers of sent signals: the
+system merges a signal sent several times before it is delivered into one.
+Real-time signals (RTMIN..RTMAX) are queued, not merged, so their counts
+are exact, up to the system queue limit (RLIMIT\_SIGPENDING).
+
+## sig\_peek( @signals )
+
+As sig\_pending() but does not reset the counts.
+
+## sig\_reset( @signals )
+
+Resets the counts of the signals to 0, all counts without arguments.
+
+## sig\_reinit()
+
+Resets all counts and clears the save stack. Should be called by forked
+processes right after fork(), unless they need the parent's pending signals
+or saved frames.
+
+## sig\_ignore( @signals ) / sig\_default( @signals )
+
+Sets the signals to IGNORE / DEFAULT. Return the count of signals.
+
+## $frame = sig\_push( @signals )
+
+Saves the current %SIG values of the signals on the save stack, returns the
+frame id (the stack level, 1 for the first frame). Dies without signals.
+
+Frame id can be used to restore exact frame (level) of signals if the stack
+has more frames saved above. However sig\_push() can be called without saving
+frame id if right after will be called matching sig\_pop(), see below.
+
+## sig\_pop( $frame )
+
+Restores the saved values of all frames from the top of the stack down to
+$frame and removes them, so a missed sig\_pop() of an inner frame does not
+break the outer ones. Without $frame restores and removes only the top
+frame. Values which were never set are deleted from %SIG (system default).
+
+Frames saved by another process (inherited by fork()) are removed without
+restoring anything.
+
+Returns the count of removed frames, undef if the stack is empty or $frame
+is not on it.
+
+# NOTES
+
+- Only perl "safe" (deferred) signals, the default, are supported. Using this
+module with unsafe signals (PERL\_SIGNALS=unsafe) is not safe :) a handler
+may run in the middle of a counter update.
+- Perl handlers, including the flag handler, do not protect END blocks: when
+the program exits, signals with perl handlers are back to the system
+default before END blocks run, so INT, TERM, HUP, etc. kill the process
+while its END blocks run. Only IGNORE stays. Call sig\_ignore() right before
+exit() to protect END blocks (both on normal exit and after errors).
+
+    Do not set signals with local() in a frame outer to exit(): exit() unwinds
+    it and restores the old value before END blocks run. Use sig\_push() and
+    sig\_pop() instead.
+
+    Signals set to IGNORE stay ignored in programs started with exec(), for
+    example by system() inside END blocks.
+
+- Forked processes inherit the counters and the save stack, see sig\_reinit().
+- A CHLD counter means only that some child processes changed state, it is
+not the count of exited children (signals are merged), and nothing is
+reaped: the code which owns the children must still call waitpid().
+CHLD set to IGNORE makes children reaped automatically: system() and qx//
+then return -1 and fork pools (Data::Tools::Process::ForkPool) lose their
+processes.
+- Signals interrupt sleep(), select() and similar waits, so a main loop which
+waits in them sees the counters soon after the signal.
+
+    With safe signals perl does not ask the system to restart interrupted
+    calls: low-level calls like sysread(), syswrite(), recv(), send() and
+    accept() return with an error and $! set to EINTR when a signal arrives,
+    and the caller must check for EINTR and retry them. Buffered PerlIO reads
+    (readline, &lt;$fh>, read()) and wait() / waitpid() are retried by perl
+    after the handler runs and do not return on signals.
+
+# SEE ALSO
+
+[Data::Tools::Process::ForkPool](https://metacpan.org/pod/Data%3A%3ATools%3A%3AProcess%3A%3AForkPool), [Data::Tools::Process::Forks](https://metacpan.org/pod/Data%3A%3ATools%3A%3AProcess%3A%3AForks), [perlipc](https://metacpan.org/pod/perlipc)
 
 # AUTHOR
 

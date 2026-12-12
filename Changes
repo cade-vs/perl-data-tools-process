@@ -1,6 +1,34 @@
 
 Revision history for Perl extension Data::Tools::Process
 
+1.65 2026.12.12
+
+   - new Data::Tools::Process::Sigs: flag-only signal handlers
+     (sig_flags_install()), pending counts read with or without reset
+     (sig_pending(), sig_peek(), sum in scalar context), sig_reset(),
+     sig_reinit() for forked processes, sig_ignore(), sig_default(), and
+     a %SIG save/restore stack without local() (sig_push() returns a frame
+     id, sig_pop( $frame ) restores down to it, frames inherited by fork
+     are dropped without restoring). Signal names are flexible (TERM,
+     SIGTERM, term, 15, aliases, real-time RTMIN, RTMAX and RT<n> as
+     RTMIN+n with the run-time range from POSIX::SIGRTMIN()/SIGRTMAX())
+     and named sets SIGSET_INT, SIGSET_TERM, SIGSET_USR, SIGSET_CTRL,
+     SIGSET_DAEMON, SIGSET_RT (all real-time signals) and SIGSET_DX
+     (daemon and real-time) can be used anywhere a name is expected;
+     set values are signal names only, nested sets are not allowed (a set
+     name inside a set dies), %SIGSET keys and values must be upper case
+   - Data::Tools::Process::Sigs: signals reserved by the C library (glibc
+     32 and 33, perl NUM32, NUM33) and numbers above RTMAX are not
+     accepted, perl installed no handler on them without any error
+   - Data::Tools::Process::Sigs: numbers must be plain decimal (015, +15,
+     0xF die), RT<n> without leading zeros (RT03 dies), sig_pop() frame id
+     must be a plain number ("1\n" is rejected)
+   - Data::Tools::Process::Sigs POD: sysread(), syswrite(), recv(), send()
+     and accept() return EINTR on signals and must be retried, readline,
+     read() and waitpid() are retried by perl
+   - docs: Data::Tools::Process::Forks and ForkPool SEE ALSO link to
+     Data::Tools::Process::Sigs, README and README.md include Sigs
+
 1.64 2026.12.12
 
    - Data::Tools::Process::ForkPool fpool_recv_from( $pool, $pid ) API

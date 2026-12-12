@@ -22,8 +22,10 @@ use Test::More;
 use_ok( 'Data::Tools::Process' );
 use_ok( 'Data::Tools::Process::Forks' );
 use_ok( 'Data::Tools::Process::ForkPool' );
+use_ok( 'Data::Tools::Process::Sigs' ); #cc20261212 new module
 
-for my $m ( qw( Data::Tools::Process Data::Tools::Process::Forks Data::Tools::Process::ForkPool ) )
+#cc20261212 Data::Tools::Process::Sigs added to the version and exports check
+for my $m ( qw( Data::Tools::Process Data::Tools::Process::Forks Data::Tools::Process::ForkPool Data::Tools::Process::Sigs ) )
   {
   no strict 'refs';
   is( ${ "${m}::VERSION" }, $Data::Tools::Process::VERSION, "$m has the distribution version" );

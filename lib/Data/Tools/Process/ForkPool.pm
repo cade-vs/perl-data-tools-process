@@ -77,7 +77,7 @@ use IO::Poll qw( POLLIN POLLHUP POLLERR );
 use Net::Tools::Socket::Pair;
 use Net::Tools::Socket::Err;
 
-our $VERSION = '1.64';
+our $VERSION = '1.65'; #cc20261212 release 1.65, Sigs added
 
 our @ISA    = qw( Exporter );
 our @EXPORT = qw(
@@ -963,7 +963,7 @@ Works on Linux only, see L<Net::Tools::Socket::Pair>.
 =head1 SEE ALSO
 
 L<Net::Tools::Socket::Pair>, L<Net::Tools::Socket::Err>,
-L<Data::Tools::Process::Forks>
+L<Data::Tools::Process::Forks>, L<Data::Tools::Process::Sigs>
 
 =head1 AUTHOR
 

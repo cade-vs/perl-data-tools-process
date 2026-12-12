@@ -8,8 +8,10 @@ Makefile.PL
 lib/Data/Tools/Process.pm
 lib/Data/Tools/Process/Forks.pm
 lib/Data/Tools/Process/ForkPool.pm
+lib/Data/Tools/Process/Sigs.pm
 t/t1-data-tools-process.pl
 t/t2-data-tools-process-load.pl
+t/t3-data-tools-process-sigs.pl
 tt/t1-data-tools-process-fork.pl
 tt/t6-data-tools-process-forks.pl
 tt/t10-data-tools-process-forkpool.pl

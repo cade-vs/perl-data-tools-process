@@ -25,6 +25,8 @@ WriteMakefile(
     # Data::Tools::Process::ForkPool
     'Net::Tools'                       => '1.60',
 
+    # Data::Tools::Process::Sigs: core modules only (Config, POSIX) #cc20261212
+
     },
 
   META_MERGE      => {

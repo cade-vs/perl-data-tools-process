@@ -12,7 +12,7 @@ package Data::Tools::Process::Forks;
 use strict;
 use Exporter;
 use POSIX qw( WNOHANG );
-our $VERSION = '1.64';
+our $VERSION = '1.65'; #cc20261212 release 1.65, Sigs added
 
 our @ISA    = qw( Exporter );
 our @EXPORT = qw(
@@ -977,7 +977,8 @@ must be retried:
 
 =head1 SEE ALSO
 
-L<Parallel::ForkManager>, L<fork(2)>, L<waitpid(2)>, L<POSIX>
+L<Parallel::ForkManager>, L<fork(2)>, L<waitpid(2)>, L<POSIX>,
+L<Data::Tools::Process::Sigs>
 
 =head1 AUTHOR
 
